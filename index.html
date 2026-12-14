@@ -282,6 +282,10 @@ fieldset.tap button{margin-top:8px}
   <div class="btns flatbtns" id="dxfBtns"></div>
   <div class="btns"><button id="dxfAll" class="pri">Save all DXFs</button></div>
   <p class="hint" id="dxfMsg"></p>
+  <h2>3D model</h2>
+  <p class="hint">The whole assembly as one STL file (inches, Z up), for CAD, a 3D viewer or the customer.</p>
+  <div class="btns"><button id="stlBtn" class="pri">Save 3D model (STL)</button></div>
+  <p class="hint" id="stlMsg"></p>
   <div id="cutWarn"></div>
   <h2>Cut and bend list</h2>
   <table class="stack" id="cut"><thead><tr><th>Part</th><th>Qty</th><th>Gauge</th><th>Flat size</th><th>Bends</th></tr></thead><tbody></tbody></table>
@@ -1970,7 +1974,7 @@ function addPiece(g,geo,xf,hl,pi){
       const c=s.b.reduce((a,v)=>vadd(a,vmul(v,1/n)),[0,0,0]);let nv=vnorm(s.t.reduce((a,v,i)=>vadd(a,vsub(v,s.b[i])),[0,0,0]));
       if(!isFinite(nv[0]))nv=[0,0,1];const sag=Math.max(0,...s.b.map(v=>vdot(vsub(v,c),nv))),cc=vadd(c,vmul(nv,sag+0.02)),hp=[];
       for(let i=0;i<n;i++){const j=(i+1)%n;hp.push(P(cc),P(vadd(s.b[i],vmul(nv,.02))),P(vadd(s.b[j],vmul(nv,.02))))}
-      const hg=new THREE.BufferGeometry().setFromPoints(hp);hg.computeVertexNormals();const hm=new THREE.Mesh(hg,M.hole);hm.userData={pi,tap:s.tap};g.add(hm)}
+      const hg=new THREE.BufferGeometry().setFromPoints(hp);hg.computeVertexNormals();const hm=new THREE.Mesh(hg,M.hole);hm.userData={pi,tap:s.tap,hole:1};g.add(hm)}
     if(soft.length)g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(soft),M.soft));
   }
   for(const pl of geo.plates){
@@ -2473,6 +2477,16 @@ function jobsList(){
 }
 async function readFileInput(el,cb){const f=el.files[0];if(!f)return;try{cb(cleanJob(JSON.parse(await f.text())))}catch(e){cb(null)}el.value=''}
 
+// ---------- 3D model export (SHOP only): the whole assembly as an STL, inches, Z up ----------
+function stl(){if(!three)return '';const was=showAll;showAll=true;build();three.scene.updateMatrixWorld(true);
+  const L=['solid TDS_Field_Prep'],v=new THREE.Vector3(),P=[0,0,0].map(()=>new THREE.Vector3());let n=0;
+  three.group.traverse(o=>{const u=o.userData||{};if(!o.isMesh||u.dot||u.ghost||u.hole||u.pi==null)return;const g=o.geometry,pos=g.attributes.position;if(!pos)return;
+    const idx=g.index,cnt=idx?idx.count:pos.count;
+    for(let i=0;i+2<cnt;i+=3){for(let k=0;k<3;k++){P[k].fromBufferAttribute(pos,idx?idx.getX(i+k):i+k).applyMatrix4(o.matrixWorld)}
+      const a=P.map(toModel),e1=vsub(a[1],a[0]),e2=vsub(a[2],a[0]),nn=vcross(e1,e2),l=Math.hypot(...nn);if(l<1e-12)continue;const f=x=>x.toFixed(4);
+      L.push(` facet normal ${nn.map(x=>f(x/l)).join(' ')}`,'  outer loop',...a.map(p=>`   vertex ${p.map(f).join(' ')}`),'  endloop',' endfacet');n++}});
+  L.push('endsolid TDS_Field_Prep');showAll=was;build();return n?`${L.join('\n')}\n`:''}
+
 // ---------- flat patterns (SHOP only) ----------
 // industry-standard defaults: Pittsburgh pocket = 2 x lock + 3/16 for a 5/16 lock (24 ga and lighter), flange just under the lock width
 const PROF_D={pocket:0.8125,flange:0.25,gore:0.375,sd:0.5,tdc:1.375,crimp:0,bd:0.0625,scrap:15,labor:25,steel:1.25};
@@ -2604,6 +2618,7 @@ function initShop(){
     store.prof=prof;save();renderCut()});
   $('sReset').addEventListener('click',()=>{prof=Object.assign({},PROF_D,{rate:Object.assign({},RATE_D)});store.prof=prof;save();fillProf();renderCut()});
   $('dxfBtns').addEventListener('click',async e=>{const b=e.target.closest('[data-dxf]');if(!b)return;const f=flatsNow[+b.dataset.dxf];$('dxfMsg').textContent=await saveFile(flatName(f),dxf(f,$('bendLayer').checked),'application/dxf')});
+  $('stlBtn').addEventListener('click',async()=>{const t=stl();$('stlMsg').textContent=t?await saveFile(fileBase()+'_3D_model.stl',t,'model/stl'):'Open the Build tab once so the 3D view loads, then try again.'});
   $('dxfAll').addEventListener('click',async()=>{let m='';for(const f of flatsNow){m=await saveFile(flatName(f),dxf(f,$('bendLayer').checked),'application/dxf');await new Promise(r=>setTimeout(r,250))}$('dxfMsg').textContent=flatsNow.length?`Saved ${flatsNow.length} DXF files.`:m});
   $('impFile').addEventListener('click',()=>$('impInput').click());
   $('impInput').addEventListener('change',()=>readFileInput($('impInput'),j=>{if(!j){$('impMsg').textContent='That is not a Field Prep job file.';return}loadJob(j);renderCut();$('impMsg').textContent=`Opened ${j.name||'job'} from ${j.tech||'a tech'}, ${j.pieces.length} pieces.`}));
