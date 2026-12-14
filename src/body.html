@@ -1,0 +1,163 @@
+<header><h1><img src="@@LOGO@@" alt="TDS Fabrication"><span>Field Prep<!--#SHOP--> Shop<!--#END--></span></h1>
+<nav><a href="#build" id="tBuild" aria-current="page">Build</a><a href="#print" id="tPrint">Print</a><!--#SHOP--><a href="#cut-files" id="tCut">Cut files</a><!--#END--><a href="#how-to" id="tHow">How to</a></nav></header>
+
+<main id="pBuild">
+<aside>
+  <details class="info" id="jobDet"><summary>Job: <span id="jobTitle" style="margin-left:6px"></span></summary>
+    <label for="jName">Job name</label><input id="jName" placeholder="Smith Dental RTU 2">
+    <div class="row"><div><label for="jCust">Customer</label><input id="jCust"></div>
+    <div><label for="jSite">Site / address</label><input id="jSite"></div></div>
+    <div class="row"><div><label for="jTech">Tech</label><input id="jTech" autocomplete="name"></div>
+    <div><label for="jPhone">Tech phone</label><input id="jPhone" inputmode="tel" autocomplete="tel"></div></div>
+    <div class="row"><div><label for="jGauge">Default gauge</label><select id="jGauge"></select></div>
+    <div><label for="jNeed">Needed by</label><input id="jNeed" type="date"></div></div>
+    <label for="jNotes">Job notes</label><textarea id="jNotes" class="note" placeholder="Access, insulation, liner, anything the shop should know"></textarea>
+    <div class="jobbar"><button id="jNew">New job</button><button id="jSave">Save job</button><button id="jOpen">Open job</button></div>
+  </details>
+
+  <label>Pieces <span class="hint" style="font-weight:400">(duct joins in this order)</span></label>
+  <ul class="plist" id="plist"></ul>
+  <div class="addrow"><select id="addType" aria-label="Piece type to add"></select><button class="pri" id="addBtn">Add</button></div><p class="hint" style="margin-top:4px">New duct pieces start at the size of the piece before them.</p>
+
+  <fieldset id="ed"><legend id="edT">Piece</legend>
+    <div class="row"><div><label for="pLabel">Label</label><input id="pLabel" placeholder="e.g. Supply drop, Rack 1"></div>
+    <div><label for="pQty">Qty</label><input id="pQty" inputmode="numeric"></div></div>
+    <div id="fields"></div>
+    <div id="turnBox"><label for="pTurn">Turns</label><select id="pTurn"></select></div>
+    <div id="profEd" hidden></div>
+    <div id="cutBox" hidden><div id="cutList"></div><button id="cutAdd" class="pri" style="margin-top:8px">Add cutout</button></div>
+    <div id="tapBox" hidden><label>Taps and holes</label><div id="tapList"></div><button id="tapAdd" style="margin-top:4px">Add tap</button></div>
+    <div id="gaugeBox"><label for="pGauge">Gauge</label><select id="pGauge"></select></div>
+    <details class="more" id="advBox"><summary>More options</summary>
+      <div id="advFields"></div>
+      <div id="endsBox"><label for="pEnds">Ends</label><select id="pEnds"></select></div>
+      <div id="splitBox"><label for="pSplit">Made in</label><select id="pSplit"></select></div>
+    </details>
+    <label for="pNote">Notes for the shop</label><textarea id="pNote" class="note" placeholder="Liner, access door, anything special"></textarea>
+    <div id="pwarn"></div>
+    <div class="btns"><button id="dupBtn">Duplicate</button><button id="upBtn" aria-label="Move up">↑</button><button id="dnBtn" aria-label="Move down">↓</button><button id="delBtn">Delete</button></div>
+  </fieldset>
+  <p class="hint">Type 35 7/8, 35-7/8 or 35.875. All sizes in inches.</p>
+  <a class="go" href="#print">Print and send for quote →</a>
+</aside>
+
+<section class="view">
+  <div id="view"><div id="loading">Loading 3D view…</div>
+    <div class="vbar"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button data-v="iso" aria-label="Reset view">Reset</button><button data-v="top">Top</button><button data-v="side">Side</button><button id="tagBtn" aria-pressed="true">Labels</button><button id="allBtn" aria-pressed="false">Whole run</button></div>
+    <div id="hint" class="tapHint">Drag to spin · pinch to zoom</div>
+  </div>
+</section>
+</main>
+
+<section id="pPrint" class="out" hidden>
+  <div class="noprint">
+    <h2>Send for quote</h2>
+    <p class="hint">Sends this print, a picture of every piece and the job file to TDS from your Gmail.</p>
+    <form id="mailF" class="btns" style="margin-top:0"><input id="mailTo" type="email" inputmode="email" autocomplete="email" placeholder="shop@example.com" aria-label="Send to" required style="flex:1 1 220px;width:auto"><button class="pri" id="mailBtn">Email to TDS</button></form>
+    <p class="hint" id="mailMsg" role="status"></p>
+    <div class="btns"><button id="printBtn">Print or save PDF</button><button id="shareBtn">Share</button><button id="dlJob">Save job file</button><a class="go" href="#build" style="margin-top:0">← Back to build</a></div>
+  </div>
+  <div id="sheetOut"></div>
+</section>
+
+<!--#SHOP-->
+<section id="pCut" class="out" hidden>
+  <div class="sum" id="cutSum"></div>
+  <h2>Open a tech's job</h2>
+  <p class="hint">Open the job file a tech sent (.json), or paste it. It replaces the job on screen; save yours first.</p>
+  <div class="btns"><button id="impFile" class="pri">Open job file</button><button id="impPaste">Paste job</button><input type="file" id="impInput" accept=".json,.tdsjob,application/json,text/plain" hidden></div>
+  <p class="hint" id="impMsg"></p>
+  <h2>Plasma files</h2>
+  <p class="hint">Flat patterns with seam and end allowances, closed outlines in inches. Tap one to save its DXF, then open it in TDS Plasma.</p>
+  <label class="chk"><input type="checkbox" id="bendLayer"> Put bend lines on a BEND layer (the plasma post skips open lines)</label>
+  <div class="btns flatbtns" id="dxfBtns"></div>
+  <div class="btns"><button id="dxfAll" class="pri">Save all DXFs</button></div>
+  <p class="hint" id="dxfMsg"></p>
+  <div id="cutWarn"></div>
+  <h2>Cut and bend list</h2>
+  <table class="stack" id="cut"><thead><tr><th>Part</th><th>Qty</th><th>Gauge</th><th>Flat size</th><th>Bends</th></tr></thead><tbody></tbody></table>
+  <div id="memBox"><h2>Stock cut list</h2>
+  <table class="stack" id="mem"><thead><tr><th>Part</th><th>Stock</th><th>Cut length</th><th>Ends</th><th>Qty</th></tr></thead><tbody></tbody></table></div>
+  <h2>Quote helper</h2>
+  <p class="hint">Rough numbers from the flat sizes. Set your rates under Shop settings.</p>
+  <table class="qt" id="quote"><thead><tr><th>Gauge</th><th>Sheet area</th><th>Weight</th><th>Material</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
+  <details class="more"><summary>Shop settings</summary>
+  <fieldset><legend>Seams</legend>
+    <div class="row"><div><label for="s_pocket">Pittsburgh pocket</label><input id="s_pocket" inputmode="decimal"></div>
+    <div><label for="s_flange">Pittsburgh flange</label><input id="s_flange" inputmode="decimal"></div></div>
+    <label for="s_gore">Gore joint (each edge)</label><input id="s_gore" inputmode="decimal">
+  </fieldset>
+  <fieldset><legend>End allowances (each end)</legend>
+    <div class="row3"><div><label for="s_sd">S and drive</label><input id="s_sd" inputmode="decimal"></div>
+    <div><label for="s_tdc">TDC flange</label><input id="s_tdc" inputmode="decimal"></div>
+    <div><label for="s_crimp">Crimp and bead</label><input id="s_crimp" inputmode="decimal"></div></div>
+  </fieldset>
+  <fieldset><legend>Bent parts</legend>
+    <label for="s_bd">Bend deduction per 90°</label><input id="s_bd" inputmode="decimal">
+  </fieldset>
+  <fieldset><legend>Quote rates</legend>
+    <div class="row"><div><label for="s_scrap">Scrap factor %</label><input id="s_scrap" inputmode="decimal"></div>
+    <div><label for="s_labor">Labor $ per piece</label><input id="s_labor" inputmode="decimal"></div></div>
+    <label for="s_steel">Structural steel $ per lb</label><input id="s_steel" inputmode="decimal">
+    <div id="rateBox"></div>
+  </fieldset>
+  <p class="hint">Set these to your shop's numbers. They stay on this device.</p>
+  <button id="sReset">Reset to defaults</button>
+  </details>
+  <a class="go" href="#build">← Back to build</a>
+</section>
+<!--#END-->
+
+<section id="pHow" class="how" hidden>
+  <div class="hero"><h2>Measure it, model it, send it</h2>
+  <p>Build each duct piece on site, check it in 3D, and send TDS a print for a quote. What you send is what the shop cuts.</p></div>
+  <h3>Build the job</h3>
+  <ol>
+    <li>Open <b>Job</b> at the top and fill in the job name, customer, site and your name.</li>
+    <li>Pick a piece type under <b>Pieces</b> and tap <b>Add</b>. Add as many as the job needs.</li>
+    <li>Type the sizes. The 3D view updates as you type. Drag to spin it, pinch to zoom.</li>
+    <li>Set the quantity, gauge and ends. Put anything special in <b>Notes for the shop</b>.</li>
+  </ol>
+  <h3>What you can build</h3>
+  <ul>
+    <li><b>Duct</b>: straight duct, transitions, radius elbows, square to round, round pipe and round elbows. Put round or rectangular <b>taps</b> on straight duct, transitions and pipe.</li>
+    <li><b>Fittings and unions</b>: reducers, slip couplings, draw bands, flex connectors, TDC and S and drive joints.</li>
+    <li><b>Flat and bent</b>: a flat sheet with cutouts placed where you need them, and brake parts (flashing, caps, Z-bars) from legs and bends.</li>
+    <li><b>Racks, stands and hangers</b>: equipment stands, wall racks and brackets, mount frames and rails, trapeze and strap hangers, or a single member. Pick angle, tube, channel or strut; you get the cut list.</li>
+  </ul>
+  <h3>See the whole run</h3>
+  <ul>
+    <li>Duct pieces join end to end in list order. Tap <b>Whole run</b> to see them together. Use ↑ and ↓ to reorder.</li>
+    <li>Elbows have a <b>Turns</b> setting: left, right, up or down.</li>
+    <li>If two pieces don't match where they join, the app tells you.</li>
+  </ul>
+  <h3>Standards are built in</h3>
+  <ul>
+    <li>Gauge picks itself from the size (low pressure, SMACNA style) unless you pick one.</li>
+    <li>Leave a box blank where it says <i>Standard</i> and the app fills in the standard: elbow throat radius, round elbow radius and gores, transition and reducer length at 30° max, hanger rod size and spacing.</li>
+  </ul>
+  <h3>Send it for a quote</h3>
+  <ol>
+    <li>Tap <b>Print</b>. You get a sheet with every piece, a picture and its sizes.</li>
+    <li><b>Email to TDS</b> sends the print, pictures and the job file from your Gmail (works in the Claude app with Gmail connected).</li>
+    <li>No Gmail? Use <b>Share</b> or <b>Print or save PDF</b>, and <b>Save job file</b>, then send both to TDS.</li>
+  </ol>
+  <h3>Good to know</h3>
+  <ul>
+    <li>The app remembers the job on screen, even if you close it. <b>Save job</b> keeps a copy on this phone; <b>Open job</b> brings it back.</li>
+    <li>Sizes are what the duct measures, not the hole. Measure twice.</li>
+    <li>Works offline once it has loaded. Email needs signal.</li>
+  </ul>
+  <a class="go" href="#build">Start building →</a>
+</section>
+
+<footer class="copy">© 2026 TDS Fabrication LLC, all rights reserved · Field Prep <!--#SHOP-->Shop<!--#END--><!--#APP-->app<!--#END-->, @@DATE@@</footer>
+
+<dialog id="jobsDlg"><h2 style="margin-top:4px">Saved jobs</h2>
+<p class="hint">Jobs saved on this device.</p>
+<ul class="plist" id="jobsList"></ul>
+<div class="btns"><button id="jobImp">Open job file</button><button id="jobsClose">Close</button><input type="file" id="jobImpInput" accept=".json,.tdsjob,application/json,text/plain" hidden></div></dialog>
+
+<dialog id="pasteDlg"><h2 style="margin-top:4px">Paste job</h2>
+<textarea id="pasteTxt"></textarea>
+<div class="btns"><button id="pasteOk" class="pri">Load</button><button id="pasteClose">Close</button></div></dialog>
