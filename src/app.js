@@ -1,0 +1,972 @@
+// © 2026 TDS Fabrication LLC. All rights reserved.
+// TDS Field Prep: one source for the SHOP and APP editions. build.py strips the
+// SHOP-only blocks (flat patterns, DXF, quote helper) out of the APP edition.
+{
+const EDITION='@@EDITION@@';
+const $=id=>document.getElementById(id);
+const LS='fieldPrep.v1';
+
+// ---------- fractions ----------
+function parse(s){
+  s=String(s??'').trim().replace(/"/g,'');if(!s)return NaN;
+  let m=s.match(/^(-?)(\d+)?[\s-]*(\d+)\/(\d+)$/);
+  if(m)return (m[1]?-1:1)*((m[2]?+m[2]:0)+(+m[3])/(+m[4]));
+  return parseFloat(s);
+}
+function fr(x){
+  if(x==null||!isFinite(x))return '–';
+  const neg=x<0;x=Math.abs(x);let n=Math.round(x*32),w=Math.floor(n/32),f=n%32,d=32;
+  while(f&&f%2===0){f/=2;d/=2}
+  return (neg&&n?'-':'')+(f?(w?w+' ':'')+f+'/'+d:String(w));
+}
+const ftin=x=>x>=24?`${fr(x)} (${Math.floor(x/12)}' ${fr(x-12*Math.floor(x/12))}")`:fr(x);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const D2R=Math.PI/180;
+
+// ---------- vectors (model coords: x along the run, y to the left, z up) ----------
+const vsub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const vadd=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const vmul=(a,s)=>[a[0]*s,a[1]*s,a[2]*s];
+const vdot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const vcross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const vlen=a=>Math.hypot(a[0],a[1],a[2]);
+const vnorm=a=>{const l=vlen(a)||1;return [a[0]/l,a[1]/l,a[2]/l]};
+const dist=(a,b)=>vlen(vsub(a,b));
+const lerp=(a,b,s)=>vadd(a,vmul(vsub(b,a),s));
+const vrot=(v,k,a)=>{const c=Math.cos(a),s=Math.sin(a);return vadd(vadd(vmul(v,c),vmul(vcross(k,v),s)),vmul(k,vdot(k,v)*(1-c)))};
+
+// ---------- standards ----------
+const GAUGES=['26 ga galv','24 ga galv','22 ga galv','20 ga galv','18 ga galv','16 ga galv','Aluminum .040','Aluminum .063','Stainless 22 ga','Other (see notes)'];
+const LBS={'26 ga galv':.906,'24 ga galv':1.156,'22 ga galv':1.406,'20 ga galv':1.656,'18 ga galv':2.156,'16 ga galv':2.656,'Aluminum .040':.564,'Aluminum .063':.889,'Stainless 22 ga':1.26,'Other (see notes)':1.156};
+// Low pressure (2 in. w.g.) defaults in the SMACNA style. The job or piece can override.
+function rectGauge(m){return m<=12?'26 ga galv':m<=30?'24 ga galv':m<=54?'22 ga galv':m<=84?'20 ga galv':'18 ga galv'}
+function roundGauge(d){return d<=12?'26 ga galv':d<=20?'24 ga galv':d<=30?'22 ga galv':d<=40?'20 ga galv':'18 ga galv'}
+const STD_NOTE='Standard gauge: low pressure (2 in. w.g.), SMACNA style. Pick a gauge if the job spec says otherwise.';
+const ENDS={rect:[['none','Plain'],['sd','S and drive'],['tdc','TDC flange']],round:[['none','Plain'],['crimp','Crimp and bead']]};
+const TURNS=[['0','Left'],['180','Right'],['90','Up'],['270','Down']];
+
+// structural stock: a=width, b=height, t=wall, lb=lb per ft
+const STOCK={
+  'ang1':{n:'Angle 1 × 1 × 1/8',k:'ang',a:1,b:1,t:.125,lb:.80},
+  'ang125':{n:'Angle 1 1/4 × 1 1/4 × 1/8',k:'ang',a:1.25,b:1.25,t:.125,lb:1.01},
+  'ang15':{n:'Angle 1 1/2 × 1 1/2 × 1/8',k:'ang',a:1.5,b:1.5,t:.125,lb:1.23},
+  'ang15h':{n:'Angle 1 1/2 × 1 1/2 × 3/16',k:'ang',a:1.5,b:1.5,t:.1875,lb:1.80},
+  'ang2':{n:'Angle 2 × 2 × 3/16',k:'ang',a:2,b:2,t:.1875,lb:2.44},
+  'ang2h':{n:'Angle 2 × 2 × 1/4',k:'ang',a:2,b:2,t:.25,lb:3.19},
+  'tub1':{n:'Square tube 1 × 1 × 14 ga',k:'tub',a:1,b:1,t:.083,lb:1.03},
+  'tub15':{n:'Square tube 1 1/2 × 1 1/2 × 14 ga',k:'tub',a:1.5,b:1.5,t:.083,lb:1.59},
+  'tub2':{n:'Square tube 2 × 2 × 11 ga',k:'tub',a:2,b:2,t:.12,lb:3.05},
+  'tub2h':{n:'Square tube 2 × 2 × 3/16',k:'tub',a:2,b:2,t:.1875,lb:4.32},
+  'ch3':{n:'Channel C3 × 4.1',k:'ch',a:1.41,b:3,t:.17,lb:4.1},
+  'ch4':{n:'Channel C4 × 5.4',k:'ch',a:1.58,b:4,t:.18,lb:5.4},
+  'strut':{n:'Strut 1 5/8 × 1 5/8 × 12 ga',k:'strut',a:1.625,b:1.625,t:.105,lb:1.9},
+  'struts':{n:'Strut 1 5/8 × 13/16 × 12 ga',k:'strut',a:1.625,b:.8125,t:.105,lb:1.26},
+  'fb1':{n:'Flat bar 1 × 1/8',k:'fb',a:1,b:.125,t:.125,lb:.43},
+  'fb15':{n:'Flat bar 1 1/2 × 3/16',k:'fb',a:1.5,b:.1875,t:.1875,lb:.96},
+  'fb2':{n:'Flat bar 2 × 1/4',k:'fb',a:2,b:.25,t:.25,lb:1.70},
+  'strap':{n:'Hanger strap 1 in, 18 ga',k:'fb',a:1,b:.05,t:.05,lb:.17},
+  'rod38':{n:'All-thread rod 3/8',k:'rod',a:.375,b:.375,t:0,lb:.29},
+  'rod12':{n:'All-thread rod 1/2',k:'rod',a:.5,b:.5,t:0,lb:.53}};
+const stockOpts=kinds=>Object.entries(STOCK).filter(([,s])=>kinds.includes(s.k)).map(([k,s])=>[k,s.n]);
+const FRAME_STOCK=stockOpts(['ang','tub','ch','strut']);
+
+// ---------- loops ----------
+const rectLoop=(x,w,h,oy=0,oz=0)=>[[x,oy+w/2,oz+h/2],[x,oy-w/2,oz+h/2],[x,oy-w/2,oz-h/2],[x,oy+w/2,oz-h/2]];
+const RN=48; // points around a round
+const RSEAM=270; // round seams at the bottom, away from taps on top
+const circLoop=(x,d,oy=0,oz=0,start=RSEAM)=>Array.from({length:RN},(_,i)=>{const a=(start+360*i/RN)*D2R;return [x,oy+d/2*Math.cos(a),oz+d/2*Math.sin(a)]});
+const arc=(rho,A,z,n)=>Array.from({length:n+1},(_,i)=>{const a=A*D2R*i/n;return [rho*Math.sin(a),-rho*Math.cos(a),z]});
+const SEAMS_RECT={1:[0],2:[0,2],4:[0,1,2,3]};
+const port=(pos,dir,shape,up=[0,0,1])=>({pos,dir,up,shape});
+// 2D outline helpers (flat sheets)
+function roundRect(x0,y0,w,h,r){r=Math.max(0,Math.min(r,w/2,h/2));if(r<1e-3)return [[x0,y0],[x0+w,y0],[x0+w,y0+h],[x0,y0+h]];
+  const pts=[],c=[[x0+w-r,y0+r,-90],[x0+w-r,y0+h-r,0],[x0+r,y0+h-r,90],[x0+r,y0+r,180]];
+  c.forEach(([cx,cy,a0])=>{for(let i=0;i<=8;i++){const a=(a0+90*i/8)*D2R;pts.push([cx+r*Math.cos(a),cy+r*Math.sin(a)])}});return pts}
+function slot(cx,cy,L,w){const r=w/2,s=Math.max(0,L/2-r),pts=[];
+  for(let i=0;i<=12;i++){const a=(-90+180*i/12)*D2R;pts.push([cx+s+r*Math.cos(a),cy+r*Math.sin(a)])}
+  for(let i=0;i<=12;i++){const a=(90+180*i/12)*D2R;pts.push([cx-s+r*Math.cos(a),cy+r*Math.sin(a)])}return pts}
+
+// ---------- taps (holes with a collar) on straight duct, transitions and pipe ----------
+const FACES_R=[['top','Top'],['left','Left side'],['bottom','Bottom'],['right','Right side']];
+const FACE_IX={top:0,right:1,bottom:2,left:3};   // rect face between corner i and i+1
+const FACE_ANG={top:90,left:0,bottom:270,right:180};
+function newTap(){return {face:'top',shape:'round',d:6,w:10,h:6,at:12,off:0,col:2}}
+function rectTaps(p,b,t,L,out){
+  (p.taps||[]).forEach((tp,ti)=>{
+    const f=FACE_IX[tp.face]??0,s=Math.max(0,Math.min(1,tp.at/L)),f2=(f+1)%4;
+    const P1=lerp(b[f],t[f],s),P2=lerp(b[f2],t[f2],s),ac=vnorm(vsub(P2,P1));
+    const mid=lp=>lp.reduce((a,v)=>vadd(a,vmul(v,.25)),[0,0,0]),axis=lerp(mid(b),mid(t),s);
+    let al=vnorm(vsub(lerp(t[f],t[f2],.5),lerp(b[f],b[f2],.5)));
+    al=vnorm(vsub(al,vmul(ac,vdot(al,ac))));let n=vnorm(vcross(al,ac));
+    const c=vadd(lerp(P1,P2,.5),vmul(ac,-tp.off));if(vdot(n,vsub(c,axis))<0)n=vmul(n,-1);
+    const rd=tp.shape==='round';
+    const pts=rd?Array.from({length:32},(_,i)=>{const a=2*Math.PI*i/32;return vadd(c,vadd(vmul(al,tp.d/2*Math.cos(a)),vmul(ac,tp.d/2*Math.sin(a))))})
+      :[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>vadd(c,vadd(vmul(al,u*tp.w/2),vmul(ac,v*tp.h/2))));
+    const top=pts.map(q=>vadd(q,vmul(n,tp.col)));
+    out.parts.push({name:'tap collar',tap:ti,b:pts,t:top,closed:true,seams:[0],roll:rd,creases:rd?null:new Set([0,1,2,3]),allow:{b:'flange',t:'end'}});
+    out.holes.push({face:f,pts,ti});
+    const half=rd?tp.d/2:tp.h/2,along=rd?tp.d/2:tp.w/2;
+    if(Math.abs(tp.off)+half>dist(P1,P2)/2-0.5)out.warn.push(`Tap ${ti+1} is too close to the corner or off the face.`);
+    if(tp.at-along<1||tp.at+along>L-1)out.warn.push(`Tap ${ti+1} runs within 1 in of an end.`);
+    out.tags.push([`Tap ${ti+1}: ${rd?fr(tp.d)+' rd':fr(tp.w)+' × '+fr(tp.h)}`,vadd(c,vmul(n,tp.col+1.5))]);
+  });
+}
+function roundTaps(p,D,L,out){
+  const R=D/2;
+  (p.taps||[]).forEach((tp,ti)=>{
+    const phi=(FACE_ANG[tp.face]??90)*D2R,r=tp.d/2,pts=[],top=[],idx=[];
+    const n=[0,Math.cos(phi),Math.sin(phi)],lat=[0,-Math.sin(phi),Math.cos(phi)];
+    if(r>=R*0.95){out.warn.push(`Tap ${ti+1} is too big for this pipe. Use a tee or a reducer.`);return}
+    for(let i=0;i<32;i++){const a=2*Math.PI*i/32,u=r*Math.cos(a),v=r*Math.sin(a)+tp.off,th=phi-Math.asin(Math.max(-1,Math.min(1,v/R)));
+      pts.push([tp.at+u,R*Math.cos(th),R*Math.sin(th)]);top.push(vadd(vadd([tp.at+u,0,0],vmul(n,R+tp.col)),vmul(lat,v)));
+      let deg=(th/D2R-RSEAM)%360;if(deg<0)deg+=360;idx.push([deg/360*RN,tp.at+u])}
+    out.parts.push({name:'tap collar',tap:ti,b:pts,t:top,closed:true,seams:[0],roll:1,allow:{b:'flange',t:'end'}});
+    out.holes.push({round:1,idx,ti});
+    if(tp.at-r<1||tp.at+r>L-1)out.warn.push(`Tap ${ti+1} runs within 1 in of an end.`);
+    out.tags.push([`Tap ${ti+1}: ${fr(tp.d)} rd`,vadd([tp.at,0,0],vmul(n,R+tp.col+1.5))]);
+  });
+}
+
+// ---------- piece types ----------
+// geom(q) -> {parts:[strip], plates:[], members:[], holes:[], tags:[[text,pt]], warn:[], ports:{in,out}}
+// strip: {name,b:[pts],t:[pts],closed,seams,creases:Set,allow:{b,t,s0,s1},roll,soft,noFlat,ghost}
+// field: [key,label,default,{sel,neg,int,deg,hint,auto(q),adv}]
+const T={};
+const G=o=>Object.assign({parts:[],plates:[],members:[],holes:[],tags:[],warn:[]},o);
+const selName=(type,k,v)=>(T[type].fields.find(f=>f[0]===k)[3].sel.find(s=>s[0]===v)||[,''])[1];
+T.rect={name:'Straight duct',grp:'Duct',ends:'rect',taps:1,split:[[1,'1 piece (full wrap)'],[2,'2 pieces (L halves)'],[4,'4 pieces']],dsplit:2,
+  fields:[['W','Width',12],['H','Height',8],['L','Length',48,{hint:'Joints at 48 or 60 in. Longer runs: add more pieces.'}]],
+  geom(p){const b=rectLoop(0,p.W,p.H),t=rectLoop(p.L,p.W,p.H),o=G({ports:{in:port([0,0,0],[1,0,0],{w:p.W,h:p.H}),out:port([p.L,0,0],[1,0,0],{w:p.W,h:p.H})}});
+    o.parts.push({name:'duct',b,t,closed:true,seams:SEAMS_RECT[p.split],creases:new Set([0,1,2,3]),allow:{b:'end',t:'end'}});
+    o.tags.push([`${fr(p.W)} × ${fr(p.H)}`,[0,0,p.H/2+2]],[`${fr(p.L)} long`,[p.L/2,-p.W/2-3,-p.H/2]]);
+    if(p.L>60)o.warn.push('Over 60 in. Sheets and the plasma table top out at 60; split it into two pieces.');
+    rectTaps(p,b,t,p.L,o);return o},
+  gauge:p=>rectGauge(Math.max(p.W,p.H)),
+  dims:p=>[['Size',`${fr(p.W)} × ${fr(p.H)}`],['Length',fr(p.L)]],
+  inherit:(p,s)=>{if(s.w){p.W=s.w;p.H=s.h}}};
+T.trans={name:'Transition',grp:'Duct',ends:'rect',taps:1,split:T.rect.split,dsplit:4,
+  fields:[['W1','Inlet width',20],['H1','Inlet height',12],['W2','Outlet width',12],['H2','Outlet height',8],
+    ['flat','Line up','center',{sel:[['center','Centered'],['top','Flat on top'],['bottom','Flat on bottom'],['left','Flat on left'],['right','Flat on right'],['custom','Custom offsets']]}],
+    ['L','Length',null,{auto:q=>stdTransLen(q),hint:'Blank = shortest length that keeps every side at 30° or less'}],
+    ['oy','Offset left (+) or right (−)',0,{neg:1,adv:1}],['oz','Offset up (+) or down (−)',0,{neg:1,adv:1}]],
+  geom(p){const [oy,oz]=transOff(p),b=rectLoop(0,p.W1,p.H1),t=rectLoop(p.L,p.W2,p.H2,oy,oz);
+    const o=G({ports:{in:port([0,0,0],[1,0,0],{w:p.W1,h:p.H1}),out:port([p.L,oy,oz],[1,0,0],{w:p.W2,h:p.H2})}});
+    const ang=transAng(p.W1,p.H1,p.W2,p.H2,oy,oz,p.L);if(ang>30.5)o.warn.push(`Steepest side is ${ang.toFixed(0)}° off the run. Standard is 30° or less; make it longer if you can.`);
+    o.parts.push({name:'transition',b,t,closed:true,seams:SEAMS_RECT[p.split],creases:new Set([0,1,2,3]),allow:{b:'end',t:'end'}});
+    o.tags.push([`${fr(p.W1)} × ${fr(p.H1)}`,[0,0,p.H1/2+2]],[`${fr(p.W2)} × ${fr(p.H2)}`,[p.L,oy,oz+p.H2/2+2]],[`${fr(p.L)} long`,[p.L/2,-Math.max(p.W1,p.W2)/2-4,-p.H1/2]]);
+    rectTaps(p,b,t,p.L,o);return o},
+  gauge:p=>rectGauge(Math.max(p.W1,p.H1,p.W2,p.H2)),
+  dims:p=>{const [oy,oz]=transOff(p);return [['Inlet',`${fr(p.W1)} × ${fr(p.H1)}`],['Outlet',`${fr(p.W2)} × ${fr(p.H2)}`],['Length',fr(p.L)],['Line up',p.flat==='custom'?`offset ${fr(oy)} left, ${fr(oz)} up`:selName('trans','flat',p.flat)]]},
+  inherit:(p,s)=>{if(s.w){p.W1=s.w;p.H1=s.h;p.W2=Math.max(4,s.w-4);p.H2=Math.max(4,s.h-2)}}};
+function transOff(p){const dy=(p.W1-p.W2)/2,dz=(p.H1-p.H2)/2;return ({center:[0,0],top:[0,dz],bottom:[0,-dz],left:[dy,0],right:[-dy,0]})[p.flat]||[p.oy||0,p.oz||0]}
+function transSl(W1,H1,W2,H2,oy,oz){return Math.max(Math.abs(oy+(W2-W1)/2),Math.abs(oy-(W2-W1)/2),Math.abs(oz+(H2-H1)/2),Math.abs(oz-(H2-H1)/2))}
+function transAng(W1,H1,W2,H2,oy,oz,L){return Math.atan2(transSl(W1,H1,W2,H2,oy,oz),L)/D2R}
+function stdTransLen(q){const [oy,oz]=transOff(q);return Math.max(6,Math.ceil(transSl(q.W1,q.H1,q.W2,q.H2,oy,oz)/Math.tan(30*D2R)))}
+T.elbow={name:'Radius elbow',grp:'Duct',ends:'rect',turn:1,
+  fields:[['W','Width (in the turn)',12],['H','Height',8],['A','Angle',90,{deg:1}],['R','Throat radius',null,{auto:q=>q.W,hint:'Blank = standard: throat equals the width (centerline 1.5 × width)'}]],
+  geom(p){const n=Math.max(6,Math.round(p.A/4)),zi=-p.H/2,zo=p.H/2,Ro=p.R+p.W,mid=(p.R+Ro)/2,a=p.A*D2R;
+    const o=G({ports:{in:port([0,-mid,0],[1,0,0],{w:p.W,h:p.H}),out:port([mid*Math.sin(a),-mid*Math.cos(a),0],[Math.cos(a),Math.sin(a),0],{w:p.W,h:p.H})}});
+    o.parts.push({name:'cheek',b:arc(p.R,p.A,zo,n),t:arc(Ro,p.A,zo,n),closed:false,allow:{b:'flange',t:'flange',s0:'end',s1:'end'}},
+      {name:'cheek',b:arc(Ro,p.A,zi,n),t:arc(p.R,p.A,zi,n),closed:false,allow:{b:'flange',t:'flange',s0:'end',s1:'end'}},
+      {name:'heel',roll:1,b:arc(Ro,p.A,zi,n),t:arc(Ro,p.A,zo,n),closed:false,allow:{b:'pocket',t:'pocket',s0:'end',s1:'end'}});
+    if(p.R>0.05)o.parts.push({name:'throat',roll:1,b:arc(p.R,p.A,zo,n),t:arc(p.R,p.A,zi,n),closed:false,allow:{b:'pocket',t:'pocket',s0:'end',s1:'end'}});
+    else o.warn.push('Throat radius 0 makes a square throat. Turning vanes needed.');
+    if(p.R>0.05&&p.R<p.W*0.5)o.warn.push('Throat radius under half the width. Standard is equal to the width; add splitter vanes if it must be this tight.');
+    if(p.A<=0||p.A>180)o.warn.push('Angle should be between 1 and 180°.');
+    o.tags.push([`${fr(p.W)} × ${fr(p.H)}`,[0,-mid,zo+2]],[`${fr(p.R)} throat`,[p.R*Math.sin(a/2),-p.R*Math.cos(a/2),zo+1]],[`${fr(p.A)}°`,[Ro*Math.sin(a/2)*1.08,-Ro*Math.cos(a/2)*1.08,0]]);return o},
+  gauge:p=>rectGauge(Math.max(p.W,p.H)),
+  dims:p=>[['Size',`${fr(p.W)} wide (in the turn) × ${fr(p.H)} high`],['Angle',fr(p.A)+'°'],['Throat radius',fr(p.R)],['Heel radius',fr(p.R+p.W)]],
+  inherit:(p,s)=>{if(s.w){p.W=s.w;p.H=s.h}}};
+T.s2r={name:'Square to round',grp:'Duct',ends:'rect',split:[[1,'1 piece'],[2,'2 pieces'],[4,'4 pieces']],dsplit:2,
+  fields:[['W','Rectangle width',16],['H','Rectangle height',16],['D','Round diameter',14],['L','Length',null,{auto:q=>Math.max(6,Math.ceil(Math.max(Math.abs(q.W-q.D),Math.abs(q.H-q.D))/2/Math.tan(30*D2R))),hint:'Blank = shortest length that keeps sides at 30° or less'}],
+    ['oy','Round offset left (+) or right (−)',0,{neg:1,adv:1}],['oz','Round offset up (+) or down (−)',0,{neg:1,adv:1}]],
+  geom(p){const N=8,w2=p.W/2,h2=p.H/2,r=p.D/2,b=[],t=[],cr=new Set(),seams=[];
+    const Mp=[[0,w2,0],[0,0,h2],[0,-w2,0],[0,0,-h2]],K=[[0,w2,h2],[0,-w2,h2],[0,-w2,-h2],[0,w2,-h2]];
+    const C=a=>[p.L,p.oy+r*Math.cos(a*D2R),p.oz+r*Math.sin(a*D2R)];
+    for(let q=0;q<4;q++){const a0=q*90;seams.push(b.length);b.push(Mp[q]);t.push(C(a0));
+      for(let j=0;j<=N;j++){cr.add(b.length);b.push(K[q]);t.push(C(a0+90*j/N))}}
+    const o=G({ports:{in:port([0,0,0],[1,0,0],{w:p.W,h:p.H}),out:port([p.L,p.oy,p.oz],[1,0,0],{d:p.D})}});
+    if(p.D>Math.max(p.W,p.H)+0.01)o.warn.push('Round is bigger than the rectangle. That works, but check it is what you meant.');
+    o.parts.push({name:'square to round',b,t,closed:true,seams:{1:[seams[0]],2:[seams[0],seams[2]],4:seams}[p.split],creases:cr,soft:true,allow:{b:'end',t:'end'}});
+    o.tags.push([`${fr(p.W)} × ${fr(p.H)}`,[0,0,h2+2]],[`${fr(p.D)} round`,[p.L,p.oy,p.oz+r+2]],[`${fr(p.L)} long`,[p.L/2,-w2-4,-h2]]);return o},
+  gauge:p=>rectGauge(Math.max(p.W,p.H)),
+  dims:p=>[['Rectangle',`${fr(p.W)} × ${fr(p.H)}`],['Round',`${fr(p.D)} dia`],['Length',fr(p.L)]].concat(p.oy||p.oz?[['Round offset',`${fr(p.oy)} left, ${fr(p.oz)} up`]]:[]),
+  inherit:(p,s)=>{if(s.w){p.W=s.w;p.H=s.h;p.D=Math.min(s.w,s.h)}}};
+T.pipe={name:'Round pipe',grp:'Duct',ends:'round',taps:1,split:[[1,'1 piece'],[2,'2 pieces']],dsplit:1,
+  fields:[['D','Diameter',8],['L','Length',60,{hint:'Joints at 60 in max.'}]],
+  geom(p){const o=G({ports:{in:port([0,0,0],[1,0,0],{d:p.D}),out:port([p.L,0,0],[1,0,0],{d:p.D})}});
+    o.parts.push({name:'pipe',roll:1,b:circLoop(0,p.D),t:circLoop(p.L,p.D),closed:true,seams:{1:[0],2:[0,RN/2]}[p.split],allow:{b:'end',t:'end'}});
+    o.tags.push([`${fr(p.D)} dia`,[0,0,p.D/2+2]],[`${fr(p.L)} long`,[p.L/2,-p.D/2-3,-p.D/2]]);
+    if(p.L>60)o.warn.push('Over 60 in. Split it into two pieces.');
+    roundTaps(p,p.D,p.L,o);return o},
+  gauge:p=>roundGauge(p.D),
+  dims:p=>[['Diameter',fr(p.D)],['Length',fr(p.L)]],
+  inherit:(p,s)=>{if(s.d)p.D=s.d}};
+T.relbow={name:'Round elbow',grp:'Duct',ends:'round',turn:1,
+  fields:[['D','Diameter',8],['A','Angle',90,{deg:1}],['Rc','Centerline radius',null,{auto:q=>1.5*q.D,hint:'Blank = standard 1.5 × diameter'}],['n','Gores',null,{int:1,auto:q=>q.A<=22.5?2:q.A<=45?3:q.A<=67.5?4:5,hint:'Blank = standard for the angle (5 for a 90)'}]],
+  geom(p){const n=Math.max(2,Math.round(p.n)),dl=p.A*D2R/(2*(n-1)),r=p.D/2,O=[0,p.Rc,0],Z=[0,0,1];
+    const Tg=a=>[Math.cos(a),Math.sin(a),0],Nr=a=>[-Math.sin(a),Math.cos(a),0];
+    const cutA=[0];for(let k=0;k<n-1;k++)cutA.push((2*k+1)*dl);cutA.push(p.A*D2R);
+    const o=G({});let S=[0,0,0];
+    for(let k=0;k<n;k++){const Dk=Tg(2*k*dl),Nk=Nr(2*k*dl),b=[],t=[];
+      const hit=(base,a)=>{const tn=Tg(a);return vdot(vsub(O,base),tn)/vdot(Dk,tn)};
+      for(let i=0;i<RN;i++){const ps=(RSEAM+360*i/RN)*D2R,u=vadd(vmul(Nk,r*Math.cos(ps)),vmul(Z,r*Math.sin(ps))),base=vadd(S,u);
+        b.push(vadd(base,vmul(Dk,hit(base,cutA[k]))));t.push(vadd(base,vmul(Dk,hit(base,cutA[k+1]))))}
+      o.parts.push({name:k===0||k===n-1?'end gore':'gore',roll:1,b,t,closed:true,seams:[0],allow:{b:k===0?'end':'gore',t:k===n-1?'end':'gore'}});
+      S=vadd(S,vmul(Dk,hit(S,cutA[k+1])));}
+    o.ports={in:port([0,0,0],[1,0,0],{d:p.D}),out:port(S,Tg(p.A*D2R),{d:p.D})};
+    if(p.Rc<p.D/2+0.5)o.warn.push('Centerline radius is too tight for this diameter.');
+    const a=p.A*D2R/2;o.tags.push([`${fr(p.D)} dia`,[0,0,r+2]],[`${fr(p.A)}° · ${n} gores`,[p.Rc*Math.sin(a),p.Rc-p.Rc*Math.cos(a),r+2]]);return o},
+  gauge:p=>roundGauge(p.D),
+  dims:p=>[['Diameter',fr(p.D)],['Angle',fr(p.A)+'°'],['Centerline radius',fr(p.Rc)],['Gores',String(Math.round(p.n))]],
+  inherit:(p,s)=>{if(s.d)p.D=s.d}};
+T.reducer={name:'Reducer',grp:'Fittings and unions',ends:'round',split:T.pipe.split,dsplit:1,
+  fields:[['D1','Inlet diameter',10],['D2','Outlet diameter',8],['ecc','Style','con',{sel:[['con','Concentric'],['ecc','Eccentric (flat on bottom)'],['ecct','Eccentric (flat on top)']]}],['L','Length',null,{auto:q=>Math.max(4,Math.ceil(Math.abs(q.D1-q.D2)/(q.ecc==='con'?2:1)/Math.tan(30*D2R))),hint:'Blank = standard 30° max'}]],
+  geom(p){const oz=p.ecc==='ecc'?(p.D2-p.D1)/2:p.ecc==='ecct'?(p.D1-p.D2)/2:0;
+    const o=G({ports:{in:port([0,0,0],[1,0,0],{d:p.D1}),out:port([p.L,0,oz],[1,0,0],{d:p.D2})}});
+    o.parts.push({name:'reducer',roll:1,b:circLoop(0,p.D1),t:circLoop(p.L,p.D2,0,oz),closed:true,seams:{1:[0],2:[0,RN/2]}[p.split],allow:{b:'end',t:'end'}});
+    o.tags.push([`${fr(p.D1)} dia`,[0,0,p.D1/2+2]],[`${fr(p.D2)} dia`,[p.L,0,oz+p.D2/2+2]],[`${fr(p.L)} long`,[p.L/2,-p.D1/2-3,-p.D1/2]]);return o},
+  gauge:p=>roundGauge(Math.max(p.D1,p.D2)),
+  dims:p=>[['Inlet',fr(p.D1)+' dia'],['Outlet',fr(p.D2)+' dia'],['Length',fr(p.L)],['Style',selName('reducer','ecc',p.ecc)]],
+  inherit:(p,s)=>{if(s.d){p.D1=s.d;p.D2=Math.max(3,s.d-2)}}};
+T.union={name:'Coupling / joint',grp:'Fittings and unions',
+  fields:[['style','Type','slip',{sel:[['slip','Slip coupling (round)'],['band','Draw band (round)'],['flexr','Flex connector (round)'],['tdc','TDC flange joint (rect)'],['flex','Flex connector (rect)'],['sd','S and drive joint (rect)']]}],
+    ['D','Diameter',8],['W','Width',12],['H','Height',8],['L','Length',null,{auto:q=>({slip:4,band:3,flexr:6,tdc:0.75,flex:6,sd:0.5})[q.style]||4}]],
+  isRound:p=>['slip','band','flexr'].includes(p.style),
+  hide:p=>T.union.isRound(p)?['W','H']:['D'],
+  geom(p){const rd=T.union.isRound(p),o=G({}),e=0.25,L=Math.max(0.25,p.L),nm=selName('union','style',p.style);
+    if(rd){o.parts.push({name:p.style==='flexr'?'flex':'coupling',roll:1,noFlat:p.style==='flexr',b:circLoop(0,p.D+e),t:circLoop(L,p.D+e),closed:true,seams:[0],allow:{}});
+      o.ports={in:port([0,0,0],[1,0,0],{d:p.D}),out:port([L,0,0],[1,0,0],{d:p.D})};o.tags.push([nm,[L/2,0,p.D/2+2]])}
+    else{const g=p.style==='tdc'?1.5:e,b=rectLoop(0,p.W+g,p.H+g),t=rectLoop(L,p.W+g,p.H+g);
+      o.parts.push({name:'joint',noFlat:1,b,t,closed:true,seams:[0],creases:new Set([0,1,2,3])});
+      o.ports={in:port([0,0,0],[1,0,0],{w:p.W,h:p.H}),out:port([L,0,0],[1,0,0],{w:p.W,h:p.H})};o.tags.push([nm,[L/2,0,p.H/2+3]])}
+    return o},
+  gauge:p=>T.union.isRound(p)?roundGauge(p.D):rectGauge(Math.max(p.W,p.H)),
+  dims:p=>[['Type',selName('union','style',p.style)],T.union.isRound(p)?['Size',fr(p.D)+' dia']:['Size',`${fr(p.W)} × ${fr(p.H)}`],['Length',fr(p.L)]],
+  inherit:(p,s)=>{if(s.d){p.D=s.d;p.style='slip'}else if(s.w){p.W=s.w;p.H=s.h;p.style='tdc'}}};
+// a flat sheet with cutouts placed from the lower left corner
+const CUT_SHAPES=[['round','Round hole'],['rect','Square / rect'],['slot','Slot']];
+function newCut(p){return {shape:'round',d:4,w:6,h:4,x:(p&&p.W/2)||6,y:(p&&p.H/2)||6}}
+T.plate={name:'Flat sheet with cutouts',grp:'Flat and bent',cuts:1,
+  fields:[['W','Width',24],['H','Height',24],['cr','Corner radius',0,{adv:1,hint:'0 = square corners'}]],
+  geom(p){const o=G({}),holes=[],circles=[];
+    (p.cuts||[]).forEach((c,i)=>{let ext;
+      if(c.shape==='round'){circles.push([c.x,c.y,c.d/2]);ext=[c.d/2,c.d/2]}
+      else if(c.shape==='slot'){holes.push(slot(c.x,c.y,c.w,c.h));ext=[c.w/2,c.h/2]}
+      else{holes.push([[c.x-c.w/2,c.y-c.h/2],[c.x+c.w/2,c.y-c.h/2],[c.x+c.w/2,c.y+c.h/2],[c.x-c.w/2,c.y+c.h/2]]);ext=[c.w/2,c.h/2]}
+      if(c.x-ext[0]<0.25||c.x+ext[0]>p.W-0.25||c.y-ext[1]<0.25||c.y+ext[1]>p.H-0.25)o.warn.push(`Cutout ${i+1} runs off the sheet or within 1/4 in of the edge.`);
+      o.tags.push([`${i+1}`,[c.x,c.y,0.2]])});
+    o.plates.push({outline:roundRect(0,0,p.W,p.H,p.cr),holes,circles});
+    if(Math.max(p.W,p.H)>60&&Math.min(p.W,p.H)>60)o.warn.push('Bigger than the 60 × 60 table. Split the sheet.');
+    o.tags.push([`${fr(p.W)} wide`,[p.W/2,-2.5,0]],[`${fr(p.H)} high`,[-3,p.H/2,0]]);return o},
+  gauge:p=>Math.max(p.W,p.H)<=24?'22 ga galv':'20 ga galv',
+  dims:p=>[['Size',`${fr(p.W)} × ${fr(p.H)}`+(p.cr>0?`, ${fr(p.cr)} corner radius`:'')]].concat((p.cuts||[]).map((c,i)=>[`Cutout ${i+1}`,cutTxt(c)]))};
+const cutTxt=c=>`${c.shape==='round'?fr(c.d)+' round':c.shape==='slot'?fr(c.w)+' × '+fr(c.h)+' slot':fr(c.w)+' × '+fr(c.h)+' rect'}, center ${fr(c.x)} from left, ${fr(c.y)} up from bottom`;
+const PRESETS={
+  angle:['Angle',[[2,90],[2,0]]],zbar:['Z-bar',[[1,90],[1.5,-90],[1,0]]],drip:['Drip edge',[[3,90],[1,-135],[0.5,0]]],
+  cap:['U cap / channel',[[1.5,90],[4,90],[1.5,0]]],hat:['Hat channel',[[1,-90],[1,90],[2,90],[1,-90],[1,0]]],flash:['Counter flashing',[[0.5,180],[4,90],[3,-45],[0.75,0]]]};
+T.custom={name:'Bent part (brake)',grp:'Flat and bent',
+  fields:[['L','Length',48],['preset','Start from','',{sel:[['','Keep my legs'],...Object.entries(PRESETS).map(([k,v])=>[k,v[0]])]}]],
+  geom(p){const prof=profilePts(p.legs),o=G({});
+    if(!p.legs.length)o.warn.push('Add at least one leg.');
+    if(p.L>120)o.warn.push('Over 10 ft. Check the brake length with the shop.');
+    o.parts.push({name:'bent',b:prof.map(([y,z])=>[0,y,z]),t:prof.map(([y,z])=>[p.L,y,z]),closed:false,noFlat:true,creases:new Set(prof.map((_,i)=>i).slice(1,-1))});
+    o.tags.push([`${fr(p.L)} long`,[p.L/2,0,-2]],...p.legs.map((l,i)=>{const a=prof[i],c=prof[i+1];return [fr(l[0]),[p.L/2,(a[0]+c[0])/2,(a[1]+c[1])/2+0.6]]}));return o},
+  gauge:()=>'24 ga galv',
+  dims:p=>[['Length',fr(p.L)],['Legs',p.legs.map(([l,a],i)=>fr(l)+(i<p.legs.length-1?` → ${fr(a)}°`:'')).join(' · ')]]};
+function profilePts(legs){
+  const pts=[[0,0]];let h=0,x=0,y=0;
+  legs.forEach(([l,a],i)=>{x+=l*Math.cos(h);y+=l*Math.sin(h);pts.push([x,y]);
+    if(i<legs.length-1)h+=Math.max(-176,Math.min(176,a))*D2R}); // hems shown as a tight fold
+  return pts;
+}
+
+// ---------- racks, stands, mounts and hangers (extruded stock) ----------
+// member: {s:stock key, a, b, up, name, len (cut length), cut}
+const Mb=(s,a,b,up,name,len,cut='Square')=>({s,a,b,up,name,len:len??dist(a,b),cut});
+const FOOT={size:4,t:.25,hole:.5625};
+T.stand={name:'Equipment stand',grp:'Racks, stands and hangers',frame:1,
+  fields:[['W','Width',36],['D','Depth',24],['H','Height',18],['stock','Stock','ang15',{sel:FRAME_STOCK}],['brace','Bracing','mid',{sel:[['none','None'],['mid','Mid rails'],['x','X-brace the ends']]}],['feet','Feet','plate',{sel:[['none','None'],['plate','4 × 4 × 1/4 foot plates']]}]],
+  geom(p){const s=STOCK[p.stock],a=s.a,o=G({}),x=p.W/2-a/2,y=p.D/2-a/2,zt=p.H-a/2,ft=p.feet==='plate'?FOOT.t:0;
+    for(const [sx,sy] of [[1,1],[-1,1],[-1,-1],[1,-1]]){o.members.push(Mb(p.stock,[sx*x,sy*y,ft],[sx*x,sy*y,p.H-a],[sx,0,0],'Leg',p.H-a-ft));
+      if(ft)o.members.push(Mb('fb2',[sx*x,sy*y,0],[sx*x,sy*y,ft],[1,0,0],'Foot plate',null,'plate'))}
+    const rails=(z,nm)=>{for(const sy of [1,-1])o.members.push(Mb(p.stock,[-p.W/2,sy*y,z],[p.W/2,sy*y,z],[0,0,1],nm+' (long)',p.W));
+      for(const sx of [1,-1])o.members.push(Mb(p.stock,[sx*x,-y+a/2,z],[sx*x,y-a/2,z],[0,0,1],nm+' (short)',p.D-2*a))};
+    rails(zt,'Top rail');
+    if(p.brace==='mid')rails(p.H/2,'Mid rail');
+    if(p.brace==='x')for(const sx of [1,-1]){const L=Math.hypot(p.D-2*a,p.H-2*a-ft),ang=Math.atan2(p.H-2*a-ft,p.D-2*a)/D2R;
+      o.members.push(Mb(p.stock,[sx*x,-y+a/2,ft+a/2],[sx*x,y-a/2,p.H-1.5*a],[1,0,0],'X-brace',L,`${ang.toFixed(0)}° both ends`),Mb(p.stock,[sx*x,y-a/2,ft+a/2],[sx*x,-y+a/2,p.H-1.5*a],[1,0,0],'X-brace',L,`${ang.toFixed(0)}° both ends`))}
+    if(p.feet==='plate')o.flatPlates=[{name:'foot plate',qty:4,gauge:'1/4 plate',outline:[[0,0],[4,0],[4,4],[0,4]],circles:[[.75,.75,FOOT.hole/2],[3.25,3.25,FOOT.hole/2]]}];
+    if(p.H>48)o.warn.push('Over 4 ft tall. Add bracing and check it with the shop.');
+    o.tags.push([`${fr(p.W)} wide`,[0,-p.D/2-3,0]],[`${fr(p.D)} deep`,[p.W/2+3,0,0]],[`${fr(p.H)} tall`,[-p.W/2-2,-p.D/2,p.H/2]]);return o},
+  dims:p=>[['Size',`${fr(p.W)} W × ${fr(p.D)} D × ${fr(p.H)} H`],['Stock',STOCK[p.stock].n],['Bracing',selName('stand','brace',p.brace)],['Feet',selName('stand','feet',p.feet)]]};
+T.bracket={name:'Wall rack / bracket',grp:'Racks, stands and hangers',frame:1,
+  fields:[['D','Arm (out from wall)',24],['H','Leg (down the wall)',18],['n','Brackets',2,{int:1}],['sp','Spacing',36,{hint:'Center to center'}],['stock','Stock','ang15',{sel:FRAME_STOCK}],['brace','Diagonal brace','yes',{sel:[['yes','Yes'],['no','No']]}],['rails','Shelf rails across','no',{sel:[['no','No'],['yes','Yes, 2 rails']]}]],
+  geom(p){const s=STOCK[p.stock],a=s.a,o=G({}),n=Math.max(1,Math.round(p.n)),y0=-(n-1)*p.sp/2;
+    for(let i=0;i<n;i++){const y=y0+i*p.sp;
+      o.members.push(Mb(p.stock,[a/2,y,0],[a/2,y,p.H-a],[1,0,0],'Wall leg',p.H-a),Mb(p.stock,[0,y,p.H-a/2],[p.D,y,p.H-a/2],[0,0,1],'Arm',p.D));
+      if(p.brace==='yes'){const x1=a,z1=a,x2=p.D*0.8,z2=p.H-a,L=Math.hypot(x2-x1,z2-z1),ang=Math.atan2(z2-z1,x2-x1)/D2R;
+        o.members.push(Mb(p.stock,[x1,y,z1],[x2,y,z2],[0,1,0],'Brace',L,`${ang.toFixed(0)}° / ${(90-ang).toFixed(0)}°`))}}
+    if(p.rails==='yes'&&n>1)for(const x of [a*1.5,p.D-a])o.members.push(Mb(p.stock,[x,y0-a,p.H+a/2],[x,-y0+a,p.H+a/2],[0,0,1],'Shelf rail',(n-1)*p.sp+2*a));
+    o.tags.push([`${fr(p.D)} arm`,[p.D/2,y0,p.H+2]],[`${fr(p.H)} leg`,[-2,y0,p.H/2]]);if(n>1)o.tags.push([`${n} @ ${fr(p.sp)}`,[0,0,p.H+5]]);return o},
+  dims:p=>[['Arm × leg',`${fr(p.D)} × ${fr(p.H)}`],['Brackets',`${Math.round(p.n)} at ${fr(p.sp)} centers`],['Stock',STOCK[p.stock].n],['Brace',p.brace==='yes'?'Yes':'No'],['Shelf rails',p.rails==='yes'?'Yes':'No']]};
+T.mount={name:'Mount frame / rails',grp:'Racks, stands and hangers',frame:1,
+  fields:[['W','Length',48],['D','Width',30],['cross','Cross members',1,{int:1}],['H','Leg height',0,{hint:'0 = sits flat (sleepers or a unit frame)'}],['stock','Stock','ch3',{sel:FRAME_STOCK}]],
+  geom(p){const s=STOCK[p.stock],a=s.a,b=s.b,o=G({}),y=p.D/2-a/2,z=p.H+b/2,n=Math.max(0,Math.round(p.cross));
+    for(const sy of [1,-1])o.members.push(Mb(p.stock,[-p.W/2,sy*y,z],[p.W/2,sy*y,z],[0,0,1],'Rail',p.W));
+    for(let i=0;i<n+2;i++){const x=-p.W/2+a/2+(p.W-a)*i/(n+1);o.members.push(Mb(p.stock,[x,-y+a/2,z],[x,y-a/2,z],[0,0,1],i===0||i===n+1?'End':'Cross member',p.D-2*a))}
+    if(p.H>0)for(const sx of [1,-1])for(const sy of [1,-1])o.members.push(Mb(p.stock,[sx*(p.W/2-a/2),sy*y,0],[sx*(p.W/2-a/2),sy*y,p.H],[sx,0,0],'Leg',p.H));
+    o.tags.push([`${fr(p.W)} long`,[0,-p.D/2-3,0]],[`${fr(p.D)} wide`,[p.W/2+3,0,0]]);return o},
+  dims:p=>[['Size',`${fr(p.W)} × ${fr(p.D)}`],['Cross members',String(Math.round(p.cross))],['Legs',p.H>0?fr(p.H)+' tall':'None (sits flat)'],['Stock',STOCK[p.stock].n]]};
+T.hanger={name:'Duct hanger',grp:'Racks, stands and hangers',frame:1,
+  fields:[['style','Type','trap',{sel:[['trap','Trapeze (rod and strut)'],['strap','Strap hangers']]}],['W','Duct width or dia',24],['H','Duct height',12],['drop','Drop (structure to bottom of duct)',24],
+    ['bar','Crossbar','strut',{sel:stockOpts(['strut','ang','ch'])}],['rod','Rod','',{sel:[['','Standard for the size'],['rod38','3/8 all-thread'],['rod12','1/2 all-thread']]}],['run','Run length to hang',0,{hint:'Fill in to get the count at standard spacing (8 ft max)'}]],
+  hide:p=>p.style==='strap'?['bar','rod']:[],
+  geom(p){const o=G({}),cl=0.5,rodK=p.rod||(p.W>60?'rod12':'rod38'),hw=p.W/2+cl;
+    o.parts.push({name:'duct (reference)',ghost:1,noFlat:1,b:rectLoop(-10,p.W,p.H,0,p.H/2),t:rectLoop(10,p.W,p.H,0,p.H/2),closed:true,seams:[0],creases:new Set([0,1,2,3])});
+    const top=p.drop+2;
+    if(p.style==='trap'){const bs=STOCK[p.bar],bx=hw+1.5,len=2*bx+1.5;
+      o.members.push(Mb(p.bar,[0,-len/2,-bs.b/2],[0,len/2,-bs.b/2],[0,0,1],'Crossbar',len));
+      for(const sy of [1,-1])o.members.push(Mb(rodK,[0,sy*bx,-bs.b-1],[0,sy*bx,top],[1,0,0],'Rod',top+bs.b+1+2));
+    }else for(const sy of [1,-1])o.members.push(Mb('strap',[0,sy*(p.W/2+.03),-0.03],[0,sy*(p.W/2+.03),top],[0,sy,0],'Strap',p.drop+6,'Turn 2 in under the duct, 2 screws'));
+    if(p.style==='strap'&&p.W>60)o.warn.push('Straps are for duct up to 60 in wide. Use a trapeze.');
+    o.tags.push([`${fr(p.W)} × ${fr(p.H)} duct`,[0,-p.W/2-4,p.H/2]],[`${fr(p.drop)} drop`,[0,p.W/2+5,p.drop/2]]);return o},
+  count:p=>p.run>0?Math.ceil(p.run/96)+1:0,
+  dims:p=>[['Type',p.style==='trap'?'Trapeze':'Strap'],['Duct',`${fr(p.W)} × ${fr(p.H)}`],['Drop',fr(p.drop)]].concat(p.style==='trap'?[['Crossbar',STOCK[p.bar].n],['Rod',STOCK[p.rod||(p.W>60?'rod12':'rod38')].n]]:[])
+    .concat(p.run>0?[['Run',`${ftin(p.run)}: ${T.hanger.count(p)} hangers at 8 ft max`]]:[['Spacing','8 ft max (standard)']]),
+  inherit:(p,s)=>{if(s.w){p.W=s.w;p.H=s.h}else if(s.d){p.W=s.d;p.H=s.d}}};
+T.member={name:'Single member',grp:'Racks, stands and hangers',frame:1,
+  fields:[['stock','Stock','ang15',{sel:stockOpts(['ang','tub','ch','strut','fb','rod'])}],['L','Length',36],['cut','Ends','sq',{sel:[['sq','Square both ends'],['m1','45° miter one end'],['m2','45° miter both ends']]}]],
+  geom(p){const o=G({});o.members.push(Mb(p.stock,[-p.L/2,0,STOCK[p.stock].b/2],[p.L/2,0,STOCK[p.stock].b/2],[0,0,1],'Member',p.L,{sq:'Square',m1:'45° one end',m2:'45° both ends'}[p.cut]));
+    o.tags.push([`${fr(p.L)}`,[0,-3,0]]);return o},
+  dims:p=>[['Stock',STOCK[p.stock].n],['Length',fr(p.L)],['Ends',selName('member','cut',p.cut)]]};
+const TYPES=Object.keys(T);
+const GROUPS=['Duct','Fittings and unions','Flat and bent','Racks, stands and hangers'];
+const RUN_TYPES=TYPES.filter(k=>T[k].grp==='Duct'||T[k].grp==='Fittings and unions');
+
+// ---------- job state ----------
+let store={job:null,jobs:[],mailTo:'',prof:null};
+try{store=Object.assign(store,JSON.parse(localStorage.getItem(LS)||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem(LS,JSON.stringify(store))}catch(e){}};
+const uid=()=>Math.random().toString(36).slice(2,9);
+function newPiece(type,from){
+  const d=T[type],p={id:uid(),type,label:'',qty:1,gauge:'',note:''};
+  d.fields.forEach(([k,,v])=>p[k]=v);
+  if(d.ends)p.ends=d.ends==='rect'?'sd':'crimp';
+  if(d.split)p.split=d.dsplit;
+  if(d.turn)p.turn='0';
+  if(d.taps)p.taps=[];
+  if(d.cuts)p.cuts=[];
+  if(type==='custom'){p.legs=PRESETS.zbar[1].map(x=>x.slice());p.preset=''}
+  if(from&&d.inherit){const s=outShape(from);if(s)d.inherit(p,s)}
+  return p;
+}
+function newJob(){return {id:uid(),name:'',cust:'',site:'',tech:store.job?.tech||'',phone:store.job?.phone||'',gauge:'auto',need:'',notes:'',pieces:[newPiece('rect')],sel:0}}
+let job=null;try{job=cleanJob(store.job);job.id=store.job.id||job.id;job.sel=Math.min(store.job.sel||0,job.pieces.length-1)}catch(e){job=newJob()}
+store.job=job;
+const cur=()=>job.pieces[job.sel]||job.pieces[0];
+const pName=(p,i)=>p.label||`${i+1}. ${T[p.type].name}`;
+function pGauge(p){const d=T[p.type];if(d.frame)return '';if(p.gauge)return p.gauge;
+  if(job.gauge&&job.gauge!=='auto')return job.gauge;const {q,bad}=readPiece(p);return bad.length||!d.gauge?'24 ga galv':d.gauge(q)}
+
+// sanitize a piece coming from a file or old storage
+function cleanPiece(x){
+  if(!x||!T[x.type])return null;const p=newPiece(x.type),d=T[x.type];
+  d.fields.forEach(([k,,v,o])=>{if(o&&o.sel){if(o.sel.some(s=>s[0]===x[k]))p[k]=x[k]}else if(x[k]===null&&o&&o.auto)p[k]=null;else if(x[k]!==null&&x[k]!==''&&x[k]!==undefined&&isFinite(+x[k]))p[k]=+x[k]});
+  p.label=String(x.label||'').slice(0,80);p.note=String(x.note||'').slice(0,2000);p.qty=Math.max(1,Math.round(+x.qty)||1);
+  p.gauge=GAUGES.includes(x.gauge)?x.gauge:'';if(typeof x.id==='string')p.id=x.id.slice(0,20);
+  if(d.ends&&ENDS[d.ends].some(e=>e[0]===x.ends))p.ends=x.ends;
+  if(d.split&&d.split.some(s=>s[0]===+x.split))p.split=+x.split;
+  if(d.turn&&TURNS.some(t=>t[0]===x.turn))p.turn=x.turn;
+  if(d.taps&&Array.isArray(x.taps))p.taps=x.taps.slice(0,20).map(t=>{const n=newTap();for(const k of ['d','w','h','at','off','col'])if(t&&isFinite(+t[k]))n[k]=+t[k];
+    if(t&&FACES_R.some(f=>f[0]===t.face))n.face=t.face;if(t&&['round','rect'].includes(t.shape))n.shape=t.shape;return n});
+  if(d.cuts&&Array.isArray(x.cuts))p.cuts=x.cuts.slice(0,60).map(c=>{const n=newCut();for(const k of ['d','w','h','x','y'])if(c&&isFinite(+c[k]))n[k]=+c[k];
+    if(c&&CUT_SHAPES.some(s=>s[0]===c.shape))n.shape=c.shape;return n});
+  if(x.type==='custom'&&Array.isArray(x.legs))p.legs=x.legs.slice(0,30).map(l=>[+l[0]||0,+l[1]||0]);
+  return p;
+}
+function cleanJob(x){
+  const j=x&&(x.job||x);if(!j||!Array.isArray(j.pieces))throw 0;
+  const o=newJob();for(const k of ['name','cust','site','tech','phone','need','notes'])o[k]=String(j[k]||'').slice(0,2000);
+  o.gauge=GAUGES.includes(j.gauge)?j.gauge:'auto';
+  o.pieces=j.pieces.map(cleanPiece).filter(Boolean);if(!o.pieces.length)throw 0;o.sel=0;return o;
+}
+
+// ---------- geometry for a piece ----------
+const POS=['L','W','H','D','D1','D2','A','drop','sp'];
+function readPiece(p){
+  const d=T[p.type],bad=[],q=Object.assign({},p),hid=d.hide?d.hide(p):[];
+  d.fields.forEach(([k,,,o])=>{if(o&&o.sel)return;
+    if((q[k]==null||!isFinite(q[k]))&&o&&o.auto){q[k]=NaN;return}
+    if(hid.includes(k))return;
+    if(!isFinite(q[k])||(!(o&&o.neg)&&q[k]<0)||(POS.includes(k)&&q[k]<=0&&!(p.type==='mount'&&k==='H')))bad.push(k)});
+  d.fields.forEach(([k,,,o])=>{if(o&&o.auto&&!isFinite(q[k])){const v=o.auto(q);q[k]=isFinite(v)?v:0}});
+  if(d.taps)(q.taps||[]).forEach((t,i)=>{for(const k of ['d','w','h','at','col'])if(!isFinite(t[k])||t[k]<0)bad.push('tap'+i);if(!isFinite(t.off))bad.push('tap'+i)});
+  if(d.cuts)(q.cuts||[]).forEach((c,i)=>{for(const k of ['d','w','h','x','y'])if(!isFinite(c[k])||c[k]<0)bad.push('cut'+i)});
+  if(p.type==='custom'&&p.legs.some(l=>!isFinite(l[0])||l[0]<=0||!isFinite(l[1])))bad.push('legs');
+  return {q,bad};
+}
+function outShape(p){const {q,bad}=readPiece(p);if(bad.length)return null;const g=T[p.type].geom(q);if(!g.ports)return null;
+  const s=Object.assign({},g.ports.out.shape);if(s.w&&(p.turn==='90'||p.turn==='270')){[s.w,s.h]=[s.h,s.w]}return s}
+function geomBox(g,xf){
+  const pts=[];g.parts.forEach(s=>{if(!s.ghost)pts.push(...s.b,...s.t)});g.plates.forEach(pl=>pl.outline.forEach(([x,y])=>pts.push([x,y,0])));
+  g.members.forEach(m=>{const w=STOCK[m.s].a;pts.push(vadd(m.a,[w,w,w]),vsub(m.a,[w,w,w]),vadd(m.b,[w,w,w]),vsub(m.b,[w,w,w]))});
+  let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];pts.forEach(v0=>{const v=xf?xf(v0):v0;for(let i=0;i<3;i++){mn[i]=Math.min(mn[i],v[i]);mx[i]=Math.max(mx[i],v[i])}});
+  if(!pts.length){mn=[0,0,0];mx=[0,0,0]}return {mn,mx};
+}
+function pieceGeom(p){
+  const g=T[p.type].geom(p);
+  const {mn,mx}=geomBox(g);g.off=[-(mn[0]+mx[0])/2,-(mn[1]+mx[1])/2,-mn[2]];g.size=vsub(mx,mn);
+  return g;
+}
+
+// ---------- runs: duct pieces join outlet to inlet, in list order ----------
+function frameOf(pt){const d=vnorm(pt.dir),u=vnorm(pt.up),l=vcross(u,d);return {o:pt.pos,d,l,u}}
+const shapeTxt=s=>s.d?fr(s.d)+' rd':`${fr(s.w)} × ${fr(s.h)}`;
+function runLayout(){
+  const out=[],side=[],msgs=[];let W={o:[0,0,0],d:[1,0,0],l:[0,1,0],u:[0,0,1]},last=null;
+  job.pieces.forEach((p,i)=>{
+    const {q,bad}=readPiece(p);if(bad.length){out.push(null);return}
+    const g=T[p.type].geom(q);
+    if(!g.ports){side.push(i);out.push({g});return}
+    const F=frameOf(g.ports.in),roll=(+p.turn||0)*D2R,swap=p.turn==='90'||p.turn==='270';
+    const loc=r=>{if(roll)r=vrot(r,F.d,roll);return [vdot(r,F.d),vdot(r,F.l),vdot(r,F.u)]};
+    const xd=v=>{const c=loc(v);return vadd(vadd(vmul(W.d,c[0]),vmul(W.l,c[1])),vmul(W.u,c[2]))};
+    const W0=W,xf=v=>vadd(W0.o,(()=>{const c=loc(vsub(v,F.o));return vadd(vadd(vmul(W0.d,c[0]),vmul(W0.l,c[1])),vmul(W0.u,c[2]))})());
+    const si=Object.assign({},g.ports.in.shape),so=Object.assign({},g.ports.out.shape);
+    if(swap){if(si.w)[si.w,si.h]=[si.h,si.w];if(so.w)[so.w,so.h]=[so.h,so.w]}
+    if(last){const ok=last.d?(si.d&&Math.abs(last.d-si.d)<0.07):(si.w&&Math.abs(last.w-si.w)<0.07&&Math.abs(last.h-si.h)<0.07);
+      if(!ok)msgs.push(`${pName(p,i)}: inlet ${shapeTxt(si)} does not match ${shapeTxt(last)} on the piece before it.`)}
+    out.push({g,xf});
+    const O=g.ports.out;const nd=vnorm(xd(O.dir)),nu=vnorm(xd(O.up));W={o:xf(O.pos),d:nd,u:nu,l:vcross(nu,nd)};last=so;
+  });
+  return {out,side,msgs};
+}
+
+// ---------- 3D ----------
+let three=null,showTags=true,showAll=false,userMoved=false,forceFit=true,fitR=30,fitC=null;
+const V=v=>new THREE.Vector3(v[0],v[2],-v[1]);
+function initThree(){
+  if(!window.THREE){$('loading').textContent='3D view could not load. Everything else still works.';return}
+  let ren;try{ren=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true})}catch(e){$('loading').textContent='3D view is not available on this device.';return}
+  $('loading').remove();const el=$('view');
+  ren.setPixelRatio(Math.min(devicePixelRatio,2));el.prepend(ren.domElement);
+  const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(35,1,0.5,4000);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x6b7c72,0.85));
+  const dl=new THREE.DirectionalLight(0xffffff,0.6);dl.position.set(60,120,80);scene.add(dl);
+  const ctl=THREE.OrbitControls?new THREE.OrbitControls(cam,ren.domElement):null;
+  if(ctl){ctl.enableDamping=true;ctl.addEventListener('start',()=>{userMoved=true})}
+  const grid=new THREE.GridHelper(240,20,0x8c9399,0xb9bec3);grid.position.y=-0.02;scene.add(grid);
+  const group=new THREE.Group();scene.add(group);
+  three={ren,scene,cam,ctl,group,el,grid,tags:[]};
+  const size=()=>{const w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();if(!userMoved)setView('iso')};
+  new ResizeObserver(size).observe(el);size();
+  (function loop(){requestAnimationFrame(loop);ctl&&ctl.update();ren.render(scene,cam);placeTags()})();
+}
+function measure(){const b=new THREE.Box3();three.group.children.forEach(o=>{if(o.isMesh&&!o.userData.ghost)b.expandByObject(o)});
+  if(b.isEmpty())return;const sp=b.getBoundingSphere(new THREE.Sphere());fitR=Math.max(sp.radius,6);fitC=sp.center;three.grid.position.y=b.min.y-0.02}
+function setView(v){
+  if(!three)return;measure();const c=three.cam,t=fitC?fitC.clone():new THREE.Vector3();
+  const vf=c.fov*D2R,hf=2*Math.atan(Math.tan(vf/2)*c.aspect),d=fitR/Math.sin(Math.min(vf,hf)/2)*1.12;
+  const dir=({iso:[.8,.65,.9],top:[0,1,.001],side:[0,.05,1]})[v]||[.8,.65,.9],n=Math.hypot(...dir);
+  c.position.set(t.x+dir[0]/n*d,t.y+dir[1]/n*d,t.z+dir[2]/n*d);c.near=d/100;c.far=d*20;c.updateProjectionMatrix();c.lookAt(t);
+  if(three.ctl){three.ctl.target.copy(t);three.ctl.minDistance=fitR*0.3;three.ctl.maxDistance=d*4}
+  three.grid.scale.setScalar(Math.max(0.25,fitR/60));
+  if(v==='iso')userMoved=false;
+}
+const MAT={};
+function mats(){if(MAT.m)return MAT;
+  const sm=(c,m,r,x)=>new THREE.MeshStandardMaterial(Object.assign({color:c,metalness:m,roughness:r,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1},x||{}));
+  MAT.m=sm(0xc4c9c6,.55,.45);MAT.sel=sm(0xffb27a,.35,.5);MAT.steel=sm(0x6f7780,.6,.45);MAT.steelSel=sm(0xff8a3d,.4,.5);
+  MAT.ghost=sm(0x9fb4c8,.1,.8,{transparent:true,opacity:.25,depthWrite:false});MAT.collar=sm(0xd8dcda,.5,.45);
+  MAT.e=new THREE.LineBasicMaterial({color:0x2b3a33});MAT.soft=new THREE.LineBasicMaterial({color:0x7d8a84});return MAT}
+function stockShape(s){const S=STOCK[s],a=S.a,b=S.b,t=S.t||.1,sh=new THREE.Shape();
+  const P=pts=>{sh.moveTo(pts[0][0],pts[0][1]);pts.slice(1).forEach(q=>sh.lineTo(q[0],q[1]));sh.closePath()};
+  if(S.k==='rod'){sh.absarc(0,0,a/2,0,Math.PI*2,false);return sh}
+  if(S.k==='fb'){P([[-a/2,-b/2],[a/2,-b/2],[a/2,b/2],[-a/2,b/2]]);return sh}
+  if(S.k==='ang'){P([[-a/2,-b/2],[a/2,-b/2],[a/2,-b/2+t],[-a/2+t,-b/2+t],[-a/2+t,b/2],[-a/2,b/2]]);return sh}
+  if(S.k==='tub'){P([[-a/2,-b/2],[a/2,-b/2],[a/2,b/2],[-a/2,b/2]]);const h=new THREE.Path();h.moveTo(-a/2+t,-b/2+t);h.lineTo(-a/2+t,b/2-t);h.lineTo(a/2-t,b/2-t);h.lineTo(a/2-t,-b/2+t);h.closePath();sh.holes.push(h);return sh}
+  if(S.k==='ch'){P([[-a/2,-b/2],[a/2,-b/2],[a/2,-b/2+t],[-a/2+t,-b/2+t],[-a/2+t,b/2-t],[a/2,b/2-t],[a/2,b/2],[-a/2,b/2]]);return sh}
+  const l=a*0.25;P([[-a/2,-b/2],[a/2,-b/2],[a/2,-b/2+t],[-a/2+t,-b/2+t],[-a/2+t,b/2-t],[-a/2+t+l,b/2-t],[-a/2+t+l,b/2-2*t],[-a/2+l+2*t,b/2-2*t],[-a/2+l+2*t,b/2],[-a/2,b/2]]);
+  return sh; // strut: C with lips
+}
+function addPiece(g,geo,xf,hl){
+  const M=mats(),mat=hl?M.sel:M.m;
+  for(const s of geo.parts){
+    const n=s.b.length,pos=[],lines=[],soft=[],m=s.closed?n:n-1,P=v=>V(xf(v));
+    for(let i=0;i<m;i++){const j=(i+1)%n,b0=P(s.b[i]),t0=P(s.t[i]),b1=P(s.b[j]),t1=P(s.t[j]);
+      if(t0.distanceTo(t1)>1e-6)pos.push(b0,t0,t1);if(b0.distanceTo(b1)>1e-6)pos.push(b0,t1,b1);
+      lines.push(b0,b1,t0,t1)}
+    for(let i=0;i<n;i++){const isEnd=!s.closed&&(i===0||i===n-1),isSeam=s.closed&&s.seams&&s.seams.includes(i)&&!s.roll;
+      if(isEnd||(s.creases&&s.creases.has(i)&&!s.soft)||isSeam)lines.push(P(s.b[i]),P(s.t[i]));
+      else if(s.creases&&s.creases.has(i))soft.push(P(s.b[i]),P(s.t[i]))}
+    const gg=new THREE.BufferGeometry().setFromPoints(pos);gg.computeVertexNormals();
+    const me=new THREE.Mesh(gg,s.ghost?M.ghost:s.name==='tap collar'&&!hl?M.collar:mat);me.userData.ghost=!!s.ghost;g.add(me);
+    if(!s.ghost)g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines),M.e));
+    if(soft.length)g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(soft),M.soft));
+  }
+  for(const pl of geo.plates){
+    const sh=new THREE.Shape(pl.outline.map(([x,y])=>new THREE.Vector2(x,y)));
+    pl.holes.forEach(h=>sh.holes.push(new THREE.Path(h.map(([x,y])=>new THREE.Vector2(x,y)))));
+    pl.circles.forEach(([cx,cy,r])=>{const h=new THREE.Path();h.absarc(cx,cy,r,0,Math.PI*2,true);sh.holes.push(h)});
+    const gg=new THREE.ShapeGeometry(sh,32),a=gg.attributes.position;
+    for(let i=0;i<a.count;i++){const v=V(xf([a.getX(i),a.getY(i),0.05]));a.setXYZ(i,v.x,v.y,v.z)}
+    gg.computeVertexNormals();g.add(new THREE.Mesh(gg,mat));g.add(new THREE.LineSegments(new THREE.EdgesGeometry(gg),M.e));
+  }
+  for(const m of geo.members){
+    const a=V(xf(m.a)),b=V(xf(m.b)),L=a.distanceTo(b);if(L<1e-4)continue;
+    const z=b.clone().sub(a).normalize(),up0=V(vsub(xf(vadd(m.a,m.up)),xf(m.a))).normalize();
+    let x=new THREE.Vector3().crossVectors(up0,z);if(x.length()<1e-3)x=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),z);if(x.length()<1e-3)x=new THREE.Vector3(1,0,0);x.normalize();
+    const y=new THREE.Vector3().crossVectors(z,x);
+    let shape;if(m.cut==='plate'){shape=new THREE.Shape();const h=FOOT.size/2;shape.moveTo(-h,-h);shape.lineTo(h,-h);shape.lineTo(h,h);shape.lineTo(-h,h);shape.closePath()}else shape=stockShape(m.s);
+    const gg=new THREE.ExtrudeGeometry(shape,{depth:L,bevelEnabled:false,curveSegments:10});
+    gg.applyMatrix4(new THREE.Matrix4().makeBasis(x,y,z).setPosition(a));
+    g.add(new THREE.Mesh(gg,hl?M.steelSel:M.steel));g.add(new THREE.LineSegments(new THREE.EdgesGeometry(gg,25),M.e));
+  }
+}
+function clearGroup(){const g=three.group;while(g.children.length){const o=g.children.pop();o.geometry&&o.geometry.dispose()}
+  three.tags.forEach(t=>t.el.remove());three.tags=[]}
+function tag(txt,v,key){const d=document.createElement('div');d.className='tag';d.textContent=txt;three.el.appendChild(d);three.tags.push({el:d,v,key})}
+let runMsgs=[];
+function build(runOnly){
+  if(!three)return;clearGroup();runMsgs=[];
+  if(showAll){const {out,side,msgs}=runLayout();runMsgs=msgs;const box={mn:[1e9,1e9,1e9],mx:[-1e9,-1e9,-1e9]};let any=false;
+    out.forEach((r,i)=>{if(!r||!r.xf)return;addPiece(three.group,r.g,r.xf,i===job.sel);any=true;
+      const b=geomBox(r.g,r.xf);for(let k=0;k<3;k++){box.mn[k]=Math.min(box.mn[k],b.mn[k]);box.mx[k]=Math.max(box.mx[k],b.mx[k])}
+      const c=b.mn.map((v,k)=>(v+b.mx[k])/2);tag(`${i+1}`+(job.pieces[i].qty>1?` ×${job.pieces[i].qty}`:''),V([c[0],c[1],b.mx[2]+2]),1)});
+    let x=any?box.mn[0]:0;const y=any?box.mn[1]-12:0,z0=any?box.mn[2]:0;
+    if(!runOnly)side.forEach(i=>{const g=out[i].g,b=geomBox(g),w=b.mx[0]-b.mn[0];const off=[x-b.mn[0],y-b.mx[1],z0-b.mn[2]];
+      addPiece(three.group,g,v=>vadd(v,off),i===job.sel);tag(`${i+1}`+(job.pieces[i].qty>1?` ×${job.pieces[i].qty}`:''),V([x+w/2,y-(b.mx[1]-b.mn[1])-3,z0]),1);x+=w+8});
+  }else{const {q,bad}=readPiece(cur());if(bad.length)return;const g=pieceGeom(q),xf=v=>vadd(v,g.off);addPiece(three.group,g,xf,false);
+    g.tags.forEach(([t,v])=>tag(t,V(xf(v))))}
+}
+function placeTags(){
+  if(!three)return;const w=three.el.clientWidth,h=three.el.clientHeight;
+  for(const t of three.tags){const v=t.v.clone().project(three.cam);
+    const vis=(showTags||t.key)&&v.z<1&&Math.abs(v.x)<.97&&Math.abs(v.y)<.97;t.el.style.display=vis?'':'none';
+    if(vis){t.el.style.left=((v.x+1)/2*w)+'px';t.el.style.top=((1-v.y)/2*h)+'px'}}
+}
+function zoom(f){if(!three)return;const c=three.cam,t=three.ctl?three.ctl.target:new THREE.Vector3();
+  const d=c.position.clone().sub(t).multiplyScalar(f);if(three.ctl&&(d.length()<three.ctl.minDistance||d.length()>three.ctl.maxDistance))return;userMoved=true;c.position.copy(t).add(d)}
+// picture of one piece (or the whole run), for the print and the email
+function snapshot(p,W=900,H=620){
+  if(!three)return null;const {ren,cam,el}=three;
+  const keep=[cam.position.clone(),cam.aspect,three.ctl?three.ctl.target.clone():null,userMoved,showAll];
+  clearGroup();
+  if(p==='run'){showAll=true;build(true);three.tags.forEach(t=>t.el.remove());three.tags=[]}
+  else{const {q,bad}=readPiece(p);if(!bad.length){const g=pieceGeom(q);addPiece(three.group,g,v=>vadd(v,g.off),false)}}
+  ren.setPixelRatio(1);ren.setSize(W,H,false);cam.aspect=W/H;cam.updateProjectionMatrix();setView(p!=='run'&&p.type==='plate'?'top':'iso');three.grid.visible=false;ren.render(three.scene,cam);
+  const url=ren.domElement.toDataURL('image/png');three.grid.visible=true;
+  ren.setPixelRatio(Math.min(devicePixelRatio,2));showAll=keep[4];cam.position.copy(keep[0]);cam.aspect=keep[1];if(keep[2]){three.ctl.target.copy(keep[2]);cam.lookAt(keep[2])}userMoved=keep[3];
+  const w=el.clientWidth,h=el.clientHeight;if(w&&h){ren.setSize(w,h,false);cam.aspect=w/h}cam.updateProjectionMatrix();
+  build();return url;
+}
+// plain 2D drawing of a flat sheet with dimensions, for the print
+function sheetSvg(q){
+  const W=q.W,H=q.H,pad=Math.max(W,H)*0.12+2,s=v=>+v.toFixed(3),Y=y=>H-y;
+  const g=T.plate.geom(q),pl=g.plates[0],path=pts=>'M'+pts.map(([x,y])=>`${s(x)} ${s(Y(y))}`).join('L')+'Z';
+  const fs=Math.max(W,H)/32;let d=`<path d="${path(pl.outline)}" fill="#eef0f2" stroke="#111" stroke-width="${s(fs/8)}"/>`;
+  pl.holes.forEach(h=>d+=`<path d="${path(h)}" fill="#fff" stroke="#111" stroke-width="${s(fs/8)}"/>`);
+  pl.circles.forEach(([x,y,r])=>d+=`<circle cx="${s(x)}" cy="${s(Y(y))}" r="${s(r)}" fill="#fff" stroke="#111" stroke-width="${s(fs/8)}"/>`);
+  (q.cuts||[]).forEach((c,i)=>d+=`<text x="${s(c.x)}" y="${s(Y(c.y)+fs*.35)}" font-size="${s(fs)}" text-anchor="middle" font-weight="700" fill="#c24e0c">${i+1}</text>`);
+  d+=`<text x="${s(W/2)}" y="${s(H+pad*.6)}" font-size="${s(fs*1.1)}" text-anchor="middle">${esc(fr(W))}</text><text x="${s(-pad*.5)}" y="${s(H/2)}" font-size="${s(fs*1.1)}" text-anchor="middle" transform="rotate(-90 ${s(-pad*.5)} ${s(H/2)})">${esc(fr(H))}</text>`;
+  return `<svg viewBox="${s(-pad)} ${s(-pad*.4)} ${s(W+pad*1.4)} ${s(H+pad*1.2)}" style="width:100%;height:auto;background:#fff;border-radius:8px" role="img" aria-label="Flat sheet drawing">${d}</svg>`;
+}
+
+// ---------- editor UI ----------
+function opts(list,v){return list.map(([k,l])=>`<option value="${esc(k)}"${String(k)===String(v)?' selected':''}>${esc(l)}</option>`).join('')}
+function typeOpts(){return GROUPS.map(g=>`<optgroup label="${esc(g)}">${TYPES.filter(k=>T[k].grp===g).map(k=>`<option value="${k}">${esc(T[k].name)}</option>`).join('')}</optgroup>`).join('')}
+function summary(p){const {q,bad}=readPiece(p);if(bad.length)return T[p.type].name;const d=T[p.type].dims(q)[0];return d?d[1]:T[p.type].name}
+function renderList(){
+  $('plist').innerHTML=job.pieces.map((p,i)=>`<li><button data-i="${i}" aria-current="${i===job.sel}"><span>${esc(pName(p,i))}</span><small>${esc(summary(p))} · ×${p.qty}</small></button></li>`).join('');
+  $('jobTitle').textContent=job.name||'untitled';
+}
+function renderEditor(){
+  const p=cur(),d=T[p.type];
+  $('edT').textContent=`${job.sel+1}. ${d.name}`;$('pLabel').value=p.label;$('pQty').value=p.qty;$('pNote').value=p.note||'';
+  $('gaugeBox').hidden=!!d.frame;
+  $('endsBox').hidden=!d.ends;if(d.ends)$('pEnds').innerHTML=opts(ENDS[d.ends],p.ends);
+  $('splitBox').hidden=!d.split;if(d.split)$('pSplit').innerHTML=opts(d.split,p.split);
+  $('turnBox').hidden=!d.turn;if(d.turn)$('pTurn').innerHTML=opts(TURNS,p.turn);
+  $('fields').innerHTML=fieldRows(d.fields.filter(f=>!(f[3]&&f[3].adv)),p);
+  const adv=d.fields.filter(f=>f[3]&&f[3].adv);$('advBox').hidden=!adv.length&&!d.split&&!d.ends;$('advFields').innerHTML=fieldRows(adv,p);
+  $('profEd').hidden=p.type!=='custom';if(p.type==='custom')renderProf();
+  $('tapBox').hidden=!d.taps;if(d.taps)renderTaps();
+  $('cutBox').hidden=!d.cuts;if(d.cuts)renderCuts();
+  $('delBtn').disabled=job.pieces.length<2;$('upBtn').disabled=job.sel===0;$('dnBtn').disabled=job.sel===job.pieces.length-1;
+  refreshAuto();
+}
+function refreshAuto(){
+  const p=cur(),d=T[p.type],{q}=readPiece(p),hid=d.hide?d.hide(p):[];
+  d.fields.forEach(([k,,,o])=>{const el=$('f_'+k);if(!el)return;el.closest('.fw').hidden=hid.includes(k);if(o&&o.auto)el.placeholder='Standard: '+fr(q[k])});
+  if(!d.frame)$('pGauge').innerHTML=`<option value="">${job.gauge==='auto'?'Standard ('+esc(pGauge(Object.assign({},p,{gauge:''})))+')':'Job default ('+esc(job.gauge)+')'}</option>`+opts(GAUGES.map(g=>[g,g]),p.gauge);
+}
+function fieldRows(fs,p){
+  const one=([k,l,,o])=>`<div class="fw"><label for="f_${k}">${esc(l)}</label>${o&&o.sel?`<select id="f_${k}" data-k="${k}">${opts(o.sel,p[k])}</select>`:`<input id="f_${k}" data-k="${k}" inputmode="${o&&o.neg?'text':'decimal'}" value="${p[k]==null||!isFinite(p[k])?'':esc(fr(p[k]))}">`}${o&&o.hint?`<p class="hint">${esc(o.hint)}</p>`:''}</div>`;
+  let h='',i=0;
+  while(i<fs.length){const a=fs[i],b=fs[i+1];
+    if(b&&!(a[3]&&a[3].hint)&&!(b[3]&&b[3].hint)){h+=`<div class="row">${one(a)}${one(b)}</div>`;i+=2}else{h+=one(a);i++}}
+  return h;
+}
+function renderProf(){
+  const p=cur();
+  $('profEd').innerHTML=`<div class="phead"><span>#</span><span>Leg length</span><span>Then bend °</span><span></span></div>`+
+    p.legs.map((l,i)=>`<div class="prow"><span>${i+1}</span><input data-leg="${i}" data-j="0" inputmode="decimal" aria-label="Leg ${i+1} length" value="${esc(fr(l[0]))}">`+
+      (i<p.legs.length-1?`<input data-leg="${i}" data-j="1" inputmode="text" aria-label="Bend after leg ${i+1}" value="${esc(fr(l[1]))}">`:'<span class="hint">end</span>')+
+      `<button data-rm="${i}" aria-label="Remove leg ${i+1}">✕</button></div>`).join('')+
+    `<div class="btns"><button id="legAdd">Add leg</button></div><p class="hint">Bends: + turns up, − turns down. 90 is a square bend, 180 is a hem. Legs are outside sizes.</p>`;
+}
+const inp=(id,attrs,label,v,mode='decimal')=>`<div><label for="${id}">${label}</label><input id="${id}" ${attrs} inputmode="${mode}" value="${esc(fr(v))}"></div>`;
+function renderTaps(){
+  const p=cur(),rd=p.type==='pipe';
+  $('tapList').innerHTML=(p.taps||[]).map((t,i)=>{const a=k=>`data-tap="${i}" data-tk="${k}"`;return `<fieldset class="tap"><legend>Tap ${i+1}</legend>
+    <div class="row"><div><label for="tp${i}face">Face</label><select id="tp${i}face" ${a('face')}>${opts(FACES_R,t.face)}</select></div>
+    ${rd?'<div></div>':`<div><label for="tp${i}shape">Shape</label><select id="tp${i}shape" ${a('shape')}>${opts([['round','Round'],['rect','Rectangular']],t.shape)}</select></div>`}</div>
+    ${t.shape==='round'||rd?`<div class="row">${inp(`tp${i}d`,a('d'),'Diameter',t.d)}${inp(`tp${i}col`,a('col'),'Collar',t.col)}</div>`
+      :`<div class="row">${inp(`tp${i}w`,a('w'),'Along the run',t.w)}${inp(`tp${i}h`,a('h'),'Across',t.h)}</div><div class="row">${inp(`tp${i}col`,a('col'),'Collar',t.col)}<div></div></div>`}
+    <div class="row">${inp(`tp${i}at`,a('at'),'Center from inlet end',t.at)}${inp(`tp${i}off`,a('off'),'Off center',t.off,'text')}</div>
+    <button data-tapdel="${i}">Remove tap ${i+1}</button></fieldset>`}).join('');
+}
+function renderCuts(){
+  const p=cur();
+  $('cutList').innerHTML=(p.cuts||[]).map((c,i)=>{const a=k=>`data-cut="${i}" data-ck="${k}"`;return `<fieldset class="tap"><legend>Cutout ${i+1}</legend>
+    <label for="ct${i}shape">Shape</label><select id="ct${i}shape" ${a('shape')}>${opts(CUT_SHAPES,c.shape)}</select>
+    ${c.shape==='round'?`<div class="row">${inp(`ct${i}d`,a('d'),'Diameter',c.d)}<div></div></div>`:`<div class="row">${inp(`ct${i}w`,a('w'),c.shape==='slot'?'Slot length':'Width',c.w)}${inp(`ct${i}h`,a('h'),c.shape==='slot'?'Slot width':'Height',c.h)}</div>`}
+    <div class="row">${inp(`ct${i}x`,a('x'),'Center from left edge',c.x)}${inp(`ct${i}y`,a('y'),'Center up from bottom',c.y)}</div>
+    <div class="btns"><button data-cutc="${i}">Center it</button><button data-cutdup="${i}">Copy</button><button data-cutdel="${i}">Remove</button></div></fieldset>`}).join('');
+}
+function update(){
+  const p=cur(),{bad}=readPiece(p);
+  document.querySelectorAll('#ed [data-k]').forEach(i=>i.style.borderColor=bad.includes(i.dataset.k)?'var(--warn)':'');
+  document.querySelectorAll('#tapList fieldset').forEach((f,i)=>f.style.borderColor=bad.includes('tap'+i)?'var(--warn)':'');
+  document.querySelectorAll('#cutList fieldset').forEach((f,i)=>f.style.borderColor=bad.includes('cut'+i)?'var(--warn)':'');
+  save();renderList();refreshAuto();build();
+  let w=bad.length?['Fix the boxes outlined in red.']:T[p.type].geom(readPiece(p).q).warn;
+  if(showAll)w=w.concat(runMsgs);
+  $('pwarn').innerHTML=w.map(x=>`<p class="warn">${esc(x)}</p>`).join('');
+  if(forceFit||!userMoved)setView(p.type==='plate'&&!showAll?'top':'iso');forceFit=false;
+}
+function select(i){job.sel=i;forceFit=true;renderEditor();update()}
+
+// ---------- print sheet ----------
+const endName=p=>{const d=T[p.type];return d.ends?ENDS[d.ends].find(e=>e[0]===p.ends)?.[1]:''};
+const splitName=p=>{const d=T[p.type];return d.split?d.split.find(s=>s[0]===p.split)?.[1]:''};
+function memberRows(g,qty){
+  const m={};g.members.filter(x=>x.cut!=='plate').forEach(x=>{const k=x.s+'|'+x.name+'|'+fr(x.len)+'|'+x.cut;(m[k]=m[k]||{s:x.s,name:x.name,len:x.len,cut:x.cut,n:0}).n++});
+  return Object.values(m).map(r=>Object.assign(r,{n:r.n*qty}));
+}
+function pieceRows(p){
+  const {q}=readPiece(p),d=T[p.type],r=[...d.dims(q),['Qty',String(p.qty)]];
+  if(!d.frame)r.push(['Gauge',pGauge(p)+(p.gauge||job.gauge!=='auto'?'':' (standard)')]);
+  if(endName(p))r.push(['Ends',endName(p)]);if(splitName(p))r.push(['Made in',splitName(p)]);
+  if(d.turn)r.push(['Turns',TURNS.find(t=>t[0]===p.turn)[1]]);
+  (q.taps||[]).forEach((t,i)=>r.push([`Tap ${i+1}`,`${t.shape==='round'||p.type==='pipe'?fr(t.d)+' round':fr(t.w)+' × '+fr(t.h)+' rect'} on ${FACES_R.find(f=>f[0]===t.face)[1].toLowerCase()}, center ${fr(t.at)} from inlet${t.off?`, ${fr(t.off)} off center`:''}, ${fr(t.col)} collar`]));
+  if(p.note)r.push(['Notes',p.note]);return r;
+}
+function jobRows(){return [['Job',job.name||'–'],['Customer',job.cust||'–'],['Site',job.site||'–'],['Tech',[job.tech,job.phone].filter(Boolean).join(' · ')||'–'],['Needed by',job.need||'–'],['Pieces',`${job.pieces.length} line${job.pieces.length===1?'':'s'}, ${job.pieces.reduce((s,p)=>s+p.qty,0)} total`]]}
+let imgs=[],runImg=null;
+const hasRun=()=>job.pieces.filter(p=>RUN_TYPES.includes(p.type)).length>1;
+function renderPrint(){
+  imgs=job.pieces.map(p=>snapshot(p));runImg=hasRun()?snapshot('run',1100,620):null;
+  const lay=runLayout();
+  $('sheetOut').innerHTML=`<div class="sheetHead"><img src="${$('logoSrc').src}" alt="TDS Fabrication"><div><b>Quote request</b><div style="font-size:13px;opacity:.85">${esc(new Date().toLocaleDateString())}</div></div></div>`+
+    `<div class="jobinfo">${jobRows().map(([a,b])=>`<div>${a}<b>${esc(b)}</b></div>`).join('')}</div>`+
+    (job.notes?`<p><b>Job notes:</b> ${esc(job.notes)}</p>`:'')+
+    (runImg?`<div class="pcard"><h3>Duct run, assembled</h3><div style="padding:12px"><img src="${runImg}" alt="The duct pieces joined in order">${lay.msgs.map(x=>`<p class="warn">${esc(x)}</p>`).join('')}<p class="hint">Pieces join in list order. Numbers match the pieces below.</p></div></div>`:'')+
+    job.pieces.map((p,i)=>{const {q,bad}=readPiece(p),g=bad.length?null:T[p.type].geom(q),w=bad.length?['Some sizes are missing.']:g.warn;
+      const mr=g&&g.members.length?memberRows(g,p.qty):[];const pic=!bad.length&&p.type==='plate'?sheetSvg(q):imgs[i]?`<img src="${imgs[i]}" alt="3D view of ${esc(pName(p,i))}">`:'<div></div>';
+      return `<div class="pcard"><h3>${esc(pName(p,i))}<span class="badge">×${p.qty}</span></h3><div class="pc">${pic}<div><table>${pieceRows(p).map(([a,b])=>`<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>${w.map(x=>`<p class="warn">${esc(x)}</p>`).join('')}</div></div>`+
+        (mr.length?`<div style="padding:0 12px 12px"><table class="stack"><thead><tr><th>Member</th><th>Stock</th><th>Cut length</th><th>Ends</th><th>Qty</th></tr></thead><tbody>${mr.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(STOCK[r.s].n)}</td><td>${fr(r.len)}</td><td>${esc(r.cut)}</td><td>${r.n}</td></tr>`).join('')}</tbody></table></div>`:'')+`</div>`}).join('')+
+    `<p class="hint">Sizes in inches, outside of duct. ${esc(STD_NOTE)} © 2026 TDS Fabrication LLC</p>`;
+}
+function jobText(){
+  return `QUOTE REQUEST - ${job.name||'untitled job'}\n`+jobRows().map(([a,b])=>`${a}: ${b}`).join('\n')+(job.notes?`\nNotes: ${job.notes}`:'')+'\n\n'+
+    job.pieces.map((p,i)=>{const {q,bad}=readPiece(p),g=bad.length?null:T[p.type].geom(q);
+      return `${i+1}. ${pName(p,i)} (${T[p.type].name})\n`+pieceRows(p).map(([a,b])=>`   ${a}: ${b}`).join('\n')+
+        (g&&g.members.length?'\n   Cut list:\n'+memberRows(g,p.qty).map(r=>`     ${r.n} x ${STOCK[r.s].n} @ ${fr(r.len)} (${r.name}, ${r.cut})`).join('\n'):'')}).join('\n\n')+'\n\nSizes in inches.';
+}
+const jobFile=()=>JSON.stringify({tdsFieldPrep:1,saved:new Date().toISOString(),job:Object.assign({},job,{sel:0})},null,1);
+const fileBase=()=>(job.name||'field-prep-job').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,40)||'job';
+
+// ---------- saving files ----------
+let dlApi=null;
+async function saveFile(name,txt,type){
+  try{if(!dlApi&&window.claude)dlApi=await claude.use('downloads');
+    if(dlApi){await dlApi.save({filename:name,data:new Blob([txt],{type})});return 'Saved '+name}
+    if(!window.claude){const u=URL.createObjectURL(new Blob([txt],{type})),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);return 'Saved '+name}
+  }catch(e){}
+  try{await navigator.clipboard.writeText(txt);return `Saving isn't available here, so ${name} was copied as text.`}catch(e){return 'Could not save or copy the file on this device.'}
+}
+
+// ---------- email ----------
+let mcp=null;
+async function sendMail(e){
+  e.preventDefault();const to=$('mailTo').value.trim(),msg=$('mailMsg');
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)){msg.textContent='Type a full email address.';return}
+  store.mailTo=to;save();$('mailBtn').disabled=true;msg.textContent='Sending…';
+  try{
+    if(!navigator.onLine)throw {code:'offline'};
+    if(!mcp&&window.claude)mcp=await claude.use('mcp');
+    if(!mcp)throw {code:window.claude?'none':'standalone'};
+    if(!imgs.length)renderPrint();
+    const cell='border:1px solid #ccc;padding:6px;vertical-align:top;text-align:left';
+    const html=`<div style="font-family:Arial,sans-serif;color:#111"><div style="background:#000;color:#fff;padding:12px 16px;border-bottom:4px solid #ff6b1a"><b style="font-size:20px">TDS Fabrication · Quote request</b></div>
+<h2 style="margin:16px 0 6px">${esc(job.name||'Untitled job')}</h2><p>${jobRows().map(([a,b])=>`${a}: <b>${esc(b)}</b>`).join('<br>')}</p>${job.notes?`<p><b>Job notes:</b> ${esc(job.notes)}</p>`:''}
+${runImg?'<h3>Duct run, assembled</h3><p><img src="cid:attrun" alt="Duct run" width="600"></p>':''}
+${job.pieces.map((p,i)=>`<h3 style="margin:18px 0 6px;border-left:6px solid #ff6b1a;padding-left:8px">${esc(pName(p,i))} &times;${p.qty}</h3>${imgs[i]?`<p><img src="cid:att${i}" alt="3D view" width="480"></p>`:''}<table style="border-collapse:collapse;font-size:13px">${pieceRows(p).map(([a,b])=>`<tr><td style="${cell};background:#f1f2f3"><b>${esc(a)}</b></td><td style="${cell}">${esc(b)}</td></tr>`).join('')}</table>`).join('')}
+<p>The job file is attached. Open it in Field Prep Shop to make the cut files.</p><p style="color:#666;font-size:12px">Sizes in inches. © 2026 TDS Fabrication LLC</p></div>`;
+    const att=[];
+    if(runImg)att.push({content:runImg.split(',')[1],filename:'duct-run.png',mimeType:'image/png',inline:true,contentId:'attrun'});
+    imgs.forEach((u,i)=>{if(u)att.push({content:u.split(',')[1],filename:`piece-${i+1}.png`,mimeType:'image/png',inline:true,contentId:`att${i}`})});
+    att.push({content:btoa(unescape(encodeURIComponent(jobFile()))),filename:fileBase()+'.json',mimeType:'application/json'});
+    await mcp.callTool('Gmail','send_message',{to:[to],subject:`Quote request: ${job.name||'field job'}${job.tech?' ('+job.tech+')':''}`,htmlBody:html,body:jobText(),attachments:att});
+    msg.textContent=`Sent to ${to} from your Gmail.`;
+  }catch(err){
+    const c=err&&err.code;
+    if(c==='standalone'){location.href=`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent('Quote request: '+(job.name||'field job'))}&body=${encodeURIComponent(jobText()+'\n\n(Job file attached.)')}`;
+      msg.textContent='Opened your mail app with the print as text. Tap Save job file and attach it, or use Share.';}
+    else{msg.textContent=c==='offline'?'No signal right now. The print was copied; send it when you are back online.':c==='none'||c==='server_not_connected'?'Email needs Gmail connected to your Claude account (Settings, then Connectors). The print was copied instead.':'The email did not send'+(err&&err.message?': '+err.message:'.')+' The print was copied instead.';
+      try{await navigator.clipboard.writeText(jobText())}catch(_){}}
+  }finally{$('mailBtn').disabled=false}
+}
+async function share(){
+  if(!imgs.length)renderPrint();
+  const files=[new File([jobFile()],fileBase()+'.json',{type:'application/json'})];
+  for(const [u,nm] of [[runImg,'duct-run.png'],...imgs.map((u,i)=>[u,`piece-${i+1}.png`])]){if(!u)continue;const b=await (await fetch(u)).blob();files.push(new File([b],nm,{type:'image/png'}))}
+  const data={title:'Quote request: '+(job.name||'field job'),text:jobText(),files};
+  try{if(navigator.canShare&&navigator.canShare(data)){await navigator.share(data);return}
+    if(navigator.share){await navigator.share({title:data.title,text:data.text});return}}catch(e){if(e&&e.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(jobText());$('mailMsg').textContent='Sharing is not available here, so the print was copied. Use Save job file for the job.'}catch(e){$('mailMsg').textContent='Sharing is not available here. Use Print or Save job file.'}
+}
+
+// ---------- open / save jobs ----------
+const JOBF=[['jName','name'],['jCust','cust'],['jSite','site'],['jTech','tech'],['jPhone','phone'],['jNeed','need'],['jNotes','notes']];
+function loadJob(j){job=j;store.job=job;save();forceFit=true;fillJob();renderEditor();update()}
+function fillJob(){for(const [id,k] of JOBF)$(id).value=job[k]||'';$('jGauge').innerHTML=opts([['auto','Standard by size'],...GAUGES.map(g=>[g,g])],job.gauge)}
+function jobsList(){
+  $('jobsList').innerHTML=store.jobs.length?store.jobs.map((j,i)=>`<li style="display:flex;gap:6px"><button data-open="${i}"><span>${esc(j.job.name||'untitled')}</span><small>${esc(new Date(j.saved).toLocaleDateString())} · ${j.job.pieces.length} pcs</small></button><button data-del="${i}" aria-label="Delete ${esc(j.job.name||'job')}" style="width:auto">✕</button></li>`).join(''):'<li class="hint">No saved jobs yet.</li>';
+}
+async function readFileInput(el,cb){const f=el.files[0];if(!f)return;try{cb(cleanJob(JSON.parse(await f.text())))}catch(e){cb(null)}el.value=''}
+
+//#SHOP
+// ---------- flat patterns (SHOP only) ----------
+const PROF_D={pocket:1,flange:0.25,gore:0.375,sd:0.5,tdc:1.375,crimp:0,bd:0.0625,scrap:15,labor:25,steel:1.25};
+const RATE_D={'26 ga galv':1.6,'24 ga galv':1.9,'22 ga galv':2.3,'20 ga galv':2.7,'18 ga galv':3.4,'16 ga galv':4.2,'Aluminum .040':3.5,'Aluminum .063':5.2,'Stainless 22 ga':7.5,'Other (see notes)':2};
+let prof=Object.assign({},PROF_D,store.prof||{});prof.rate=Object.assign({},RATE_D,(store.prof||{}).rate||{});
+function unfold(b,t){
+  // lay a ruled strip flat, triangle by triangle, keeping every 3D edge length
+  const n=b.length,B=[[0,0]],Tt=[[0,dist(b[0],t[0])]];
+  const place=(P,Q,dP,dQ)=>{const dx=Q[0]-P[0],dy=Q[1]-P[1],d=Math.hypot(dx,dy)||1e-9,a=(dP*dP-dQ*dQ+d*d)/(2*d),h=Math.sqrt(Math.max(0,dP*dP-a*a));
+    const mx=P[0]+a*dx/d,my=P[1]+a*dy/d;return [mx+h*dy/d,my-h*dx/d]}; // right of P->Q
+  for(let i=0;i<n-1;i++){
+    const tn=dist(t[i],t[i+1])<1e-7?Tt[i]:place(B[i],Tt[i],dist(b[i],t[i+1]),dist(t[i],t[i+1]));Tt.push(tn);
+    const bn=dist(b[i],b[i+1])<1e-7?B[i]:place(B[i],tn,dist(b[i],b[i+1]),dist(t[i+1],b[i+1]));B.push(bn)}
+  return {B,T:Tt};
+}
+const allow=(role,p)=>role==='end'?({sd:prof.sd,tdc:prof.tdc,crimp:prof.crimp}[p.ends]||0):role?prof[role]||0:0;
+function offsetSide(pts,d){
+  if(d<=0||pts.length<2)return pts.map(q=>q.slice());
+  return pts.map((q,i)=>{const a=pts[Math.max(0,i-1)],c=pts[Math.min(pts.length-1,i+1)];let dx=c[0]-a[0],dy=c[1]-a[1];const L=Math.hypot(dx,dy)||1;
+    let nx=dy/L,ny=-dx/L;
+    if(i>0&&i<pts.length-1){const e1=[q[0]-a[0],q[1]-a[1]],l1=Math.hypot(...e1)||1,n1=[e1[1]/l1,-e1[0]/l1];const k=Math.max(0.5,nx*n1[0]+ny*n1[1]);nx/=k;ny/=k}
+    return [q[0]+nx*d,q[1]+ny*d]});
+}
+function stripFlat(b,t,al,p,creases,soft,roll){
+  const {B,T:Tt}=unfold(b,t),n=B.length;
+  const sides=[[B,al.b],[[B[n-1],Tt[n-1]],al.s1],[Tt.slice().reverse(),al.t],[[Tt[0],B[0]],al.s0]];
+  const out=[];
+  sides.forEach(([pts0,role])=>{const pts=pts0.filter((q,i)=>!i||Math.hypot(q[0]-pts0[i-1][0],q[1]-pts0[i-1][1])>1e-6);const d=allow(role,p);const o=offsetSide(pts,d);
+    if(d>0){out.push(pts[0]);out.push(...o);out.push(pts[pts.length-1])}else out.push(...pts)});
+  const poly=out.filter((q,i)=>{const r=out[(i+1)%out.length];return Math.hypot(q[0]-r[0],q[1]-r[1])>1e-6});
+  const bends=[];if(creases)for(let i=1;i<n-1;i++)if(creases.has(i))bends.push([B[i],Tt[i]]);
+  const along=(P,i)=>{let s=0;for(let k=1;k<=i;k++)s+=Math.hypot(P[k][0]-P[k-1][0],P[k][1]-P[k-1][1]);return s};
+  const btxt=[];if(creases&&!soft)for(let i=1;i<n-1;i++)if(creases.has(i)){const x=along(B,i),y=along(Tt,i);btxt.push(Math.abs(x-y)<1/64?fr(x):`${fr(x)} / ${fr(y)}`)}
+  return {B,T:Tt,polys:[poly],circles:[],bends,btxt:soft?'Brake lightly along the fan lines (BEND layer)':btxt.length?'90° at '+btxt.join(', ')+' from the seam edge'+(btxt.some(s=>s.includes('/'))?' (bottom / top)':''):roll?'Roll to shape':'Flat, no bends'};
+}
+function normFlat(f){
+  let mx=1e9,my=1e9,Mx=-1e9,My=-1e9;const all=[...f.polys[0],...f.circles.flatMap(([x,y,r])=>[[x-r,y-r],[x+r,y+r]])];
+  all.forEach(([x,y])=>{mx=Math.min(mx,x);my=Math.min(my,y);Mx=Math.max(Mx,x);My=Math.max(My,y)});
+  const sh=([x,y])=>[x-mx,y-my];
+  f.polys=f.polys.map(pl=>pl.map(sh));f.circles=f.circles.map(([x,y,r])=>[x-mx,y-my,r]);f.bends=f.bends.map(s=>s.map(sh));f.w=Mx-mx;f.h=My-my;
+  let a=0;const pl=f.polys[0];for(let i=0;i<pl.length;i++){const q=pl[i],r=pl[(i+1)%pl.length];a+=q[0]*r[1]-r[0]*q[1]}
+  f.area=Math.abs(a)/2;return f;
+}
+// map a 3D point on face j of a strip to its flat position (exact for flat faces)
+function faceMap(b,t,B,T2,j,P){
+  const e1=vsub(b[j+1],b[j]),e2=vsub(t[j],b[j]),r=vsub(P,b[j]);
+  const a11=vdot(e1,e1),a12=vdot(e1,e2),a22=vdot(e2,e2),r1=vdot(r,e1),r2=vdot(r,e2),det=a11*a22-a12*a12||1e-9;
+  const al=(r1*a22-r2*a12)/det,be=(r2*a11-r1*a12)/det;
+  return [B[j][0]+al*(B[j+1][0]-B[j][0])+be*(T2[j][0]-B[j][0]),B[j][1]+al*(B[j+1][1]-B[j][1])+be*(T2[j][1]-B[j][1])];
+}
+function pieceFlats(p,pi){
+  const {q,bad}=readPiece(p);if(bad.length)return {flats:[],members:[],warn:[`${pName(p,pi)}: fix its sizes first.`]};
+  const out=[],warn=[],name=pName(p,pi);
+  const push=(f,part,qty=1)=>{f=normFlat(f);f.part=part;f.piece=name;f.pi=pi;f.gauge=f.gauge||pGauge(p);f.qty=p.qty*qty;
+    const sig=[f.w,f.h,f.area,f.polys.length,f.circles.length].map(v=>(+v).toFixed(3)).join('|');const same=out.find(o=>o.sig===sig&&o.part===part);
+    if(same){same.qty+=f.qty;return}f.sig=sig;out.push(f)};
+  if(p.type==='custom'){
+    const legs=q.legs,L=q.L,ys=[];let y=0;
+    legs.forEach(([l,a],i)=>{y+=l;if(i<legs.length-1){y-=prof.bd*Math.abs(a)/90;ys.push([y,a])}});
+    push({polys:[[[0,0],[L,0],[L,Math.max(0.01,y)],[0,Math.max(0.01,y)]]],circles:[],bends:ys.map(([yy])=>[[0,yy],[L,yy]]),btxt:ys.length?ys.map(([yy,a],i)=>`${i+1}: ${fr(yy)} at ${fr(Math.abs(a))}° ${a<0?'down':'up'}`).join(', ')+' from the first edge':'No bends'},'bent part');
+    return {flats:out,members:[],warn};
+  }
+  const g=T[p.type].geom(q);
+  for(const pl of g.plates)push({polys:[pl.outline,...pl.holes],circles:pl.circles.slice(),bends:[],btxt:'No bends'},p.type==='plate'?'sheet':'plate');
+  for(const fp of g.flatPlates||[])push({polys:[fp.outline],circles:fp.circles.slice(),bends:[],btxt:'No bends',gauge:fp.gauge},fp.name,fp.qty);
+  const placed=new Set();
+  g.parts.forEach(s=>{if(s.noFlat||s.ghost)return;
+    if(!s.closed){push(stripFlat(s.b,s.t,s.allow,p,s.creases,s.soft,s.roll),s.name);return}
+    const n=s.b.length,se=s.seams.slice().sort((a,c)=>a-c);
+    se.forEach((st,k)=>{const en=se.length===1?st+n:(se[(k+1)%se.length]+(k===se.length-1?n:0));
+      const idx=[];for(let i=st;i<=en;i++)idx.push(i%n);
+      const cr=new Set();idx.forEach((ix,j)=>{if(j>0&&j<idx.length-1&&s.creases&&s.creases.has(ix))cr.add(j)});
+      const label=s.name==='tap collar'?`tap ${s.tap+1} collar`:se.length===1?(s.name==='duct'||s.name==='pipe'?'wrap':s.name):`${s.name} ${se.length===2?'half':'side'}`;
+      const sb=idx.map(i=>s.b[i]),stt=idx.map(i=>s.t[i]);
+      const f=stripFlat(sb,stt,{b:s.allow.b,t:s.allow.t,s0:'pocket',s1:'flange'},p,cr,s.soft,s.roll);
+      // cut the taps into the duct wall
+      if(s.name!=='tap collar')g.holes.forEach((h,hi)=>{
+        if(h.round){const pts=[];let ok=true;
+          for(const [c,ax] of h.idx){const j=((c-st)%n+n)%n;if(j>idx.length-1){ok=false;break}const i0=Math.min(idx.length-2,Math.floor(j)),fj=j-i0;
+            pts.push([f.B[i0][0]+fj*(f.B[i0+1][0]-f.B[i0][0]),ax])}
+          if(ok){f.polys.push(pts);placed.add(hi)}}
+        else{const j=idx.findIndex((ix,jj)=>jj<idx.length-1&&ix===h.face&&idx[jj+1]===(h.face+1)%n);
+          if(j>=0){f.polys.push(h.pts.map(P=>faceMap(sb,stt,f.B,f.T,j,P)));placed.add(hi)}}});
+      push(f,label)})});
+  g.holes.forEach((h,hi)=>{if(!placed.has(hi))warn.push(`${name}: tap ${h.ti+1} crosses a seam, so it is not in the flat pattern. Move it or cut it by hand.`)});
+  return {flats:out,members:g.members.length?memberRows(g,p.qty).map(r=>Object.assign(r,{piece:name,pi})):[],warn};
+}
+function dxf(f,withBends){
+  const n=v=>(Math.round(v*1e5)/1e5).toString();
+  const L=['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','9','$INSUNITS','70','1','9','$MEASUREMENT','70','0','0','ENDSEC',
+    '0','SECTION','2','TABLES','0','TABLE','2','LAYER','70','2','0','LAYER','2','CUT','70','0','62','1','6','CONTINUOUS','0','LAYER','2','BEND','70','0','62','5','6','CONTINUOUS','0','ENDTAB','0','ENDSEC',
+    '0','SECTION','2','ENTITIES'];
+  for(const poly of f.polys)for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length];
+    if(Math.hypot(a[0]-b[0],a[1]-b[1])<1e-6)continue;
+    L.push('0','LINE','8','CUT','10',n(a[0]),'20',n(a[1]),'30','0','11',n(b[0]),'21',n(b[1]),'31','0')}
+  for(const [x,y,r] of f.circles)L.push('0','CIRCLE','8','CUT','10',n(x),'20',n(y),'30','0','40',n(r));
+  if(withBends)for(const [a,b] of f.bends)L.push('0','LINE','8','BEND','10',n(a[0]),'20',n(a[1]),'30','0','11',n(b[0]),'21',n(b[1]),'31','0');
+  L.push('0','ENDSEC','0','EOF');return L.join('\r\n')+'\r\n';
+}
+let flatsNow=[];
+const flatName=f=>{const same=flatsNow.filter(o=>o.pi===f.pi&&o.part===f.part),k=same.length>1?String.fromCharCode(65+same.indexOf(f)):'';return `${fileBase()}_P${f.pi+1}_${f.part.replace(/[^A-Za-z0-9]+/g,'-')}${k}_x${f.qty}.dxf`};
+function renderCut(){
+  const all=job.pieces.map((p,i)=>pieceFlats(p,i));flatsNow=all.flatMap(a=>a.flats);const mem=all.flatMap(a=>a.members),warn=all.flatMap(a=>a.warn);
+  const sheets=flatsNow.reduce((s,f)=>s+f.qty,0);
+  $('cutSum').innerHTML=[['Job',job.name||'untitled'],['Tech',job.tech||'–'],['Pieces',job.pieces.reduce((s,p)=>s+p.qty,0)],['Flat parts to cut',sheets],['Stock cuts',mem.reduce((s,m)=>s+m.n,0)]].map(([a,b])=>`<div>${a}<b>${esc(b)}</b></div>`).join('');
+  $('cutWarn').innerHTML=warn.map(x=>`<p class="warn">${esc(x)}</p>`).join('');
+  $('dxfBtns').innerHTML=flatsNow.map((f,i)=>`<button data-dxf="${i}">P${f.pi+1} ${esc(f.part)} ×${f.qty}<small style="display:block;font-weight:400;font-size:13px">${esc(f.piece)} · ${fr(f.w)} × ${fr(f.h)}${Math.max(f.w,f.h)>60?' · over 60, nest at 45°':''}</small></button>`).join('')||'<p class="hint">No sheet metal parts in this job.</p>';
+  $('cut').tBodies[0].innerHTML=flatsNow.map(f=>`<tr><td><b>P${f.pi+1}</b> ${esc(f.piece)}<small>${esc(f.part)}</small></td><td>${f.qty}</td><td>${esc(f.gauge)}</td><td>${fr(f.w)} × ${fr(f.h)}</td><td>${esc(f.btxt)}</td></tr>`).join('');
+  $('memBox').hidden=!mem.length;
+  $('mem').tBodies[0].innerHTML=mem.map(m=>`<tr><td><b>P${m.pi+1}</b> ${esc(m.piece)}<small>${esc(m.name)}</small></td><td>${esc(STOCK[m.s].n)}</td><td>${fr(m.len)}</td><td>${esc(m.cut)}</td><td>${m.n}</td></tr>`).join('');
+  // quote helper
+  const by={};flatsNow.forEach(f=>{if(!LBS[f.gauge])return;const g=by[f.gauge]||(by[f.gauge]={a:0});g.a+=f.w*f.h*f.qty/144});
+  let tot=0;const rows=Object.entries(by).map(([g,{a}])=>{const af=a*(1+prof.scrap/100),c=af*(prof.rate[g]||0);tot+=c;return `<tr><td>${esc(g)}</td><td>${af.toFixed(1)} sq ft</td><td>${(af*(LBS[g]||1)).toFixed(0)} lb</td><td>$${c.toFixed(2)}</td></tr>`});
+  const lbs=mem.reduce((s,m)=>s+m.n*m.len/12*STOCK[m.s].lb,0)*(1+prof.scrap/100);if(lbs>0){const c=lbs*prof.steel;tot+=c;rows.push(`<tr><td>Structural stock</td><td>${(mem.reduce((s,m)=>s+m.n*m.len,0)/12).toFixed(1)} ft</td><td>${lbs.toFixed(0)} lb</td><td>$${c.toFixed(2)}</td></tr>`)}
+  const pcs=job.pieces.reduce((s,p)=>s+p.qty,0),lab=pcs*prof.labor;
+  $('quote').tBodies[0].innerHTML=rows.join('');
+  $('quote').tFoot.innerHTML=`<tr><td colspan="3">Labor, ${pcs} pieces at $${prof.labor}</td><td>$${lab.toFixed(2)}</td></tr><tr><th colspan="3">Total before markup</th><th>$${(tot+lab).toFixed(2)}</th></tr>`;
+}
+function fillProf(){
+  for(const k of Object.keys(PROF_D))$('s_'+k).value=['scrap','labor','steel'].includes(k)?prof[k]:fr(prof[k]);
+  $('rateBox').innerHTML='<div class="row">'+GAUGES.map((g,i)=>`<div><label for="r_${i}">${esc(g)} $/sq ft</label><input id="r_${i}" data-g="${esc(g)}" inputmode="decimal" value="${prof.rate[g]}"></div>`).join('')+'</div>';
+}
+function initShop(){
+  fillProf();
+  $('pCut').addEventListener('input',e=>{const t=e.target;
+    if(t.id&&t.id.startsWith('s_')){const v=parse(t.value);if(isFinite(v)&&v>=0)prof[t.id.slice(2)]=v}
+    else if(t.dataset.g){const v=parse(t.value);if(isFinite(v)&&v>=0)prof.rate[t.dataset.g]=v}else return;
+    store.prof=prof;save();renderCut()});
+  $('sReset').addEventListener('click',()=>{prof=Object.assign({},PROF_D,{rate:Object.assign({},RATE_D)});store.prof=prof;save();fillProf();renderCut()});
+  $('dxfBtns').addEventListener('click',async e=>{const b=e.target.closest('[data-dxf]');if(!b)return;const f=flatsNow[+b.dataset.dxf];$('dxfMsg').textContent=await saveFile(flatName(f),dxf(f,$('bendLayer').checked),'application/dxf')});
+  $('dxfAll').addEventListener('click',async()=>{let m='';for(const f of flatsNow){m=await saveFile(flatName(f),dxf(f,$('bendLayer').checked),'application/dxf');await new Promise(r=>setTimeout(r,250))}$('dxfMsg').textContent=flatsNow.length?`Saved ${flatsNow.length} DXF files.`:m});
+  $('impFile').addEventListener('click',()=>$('impInput').click());
+  $('impInput').addEventListener('change',()=>readFileInput($('impInput'),j=>{if(!j){$('impMsg').textContent='That is not a Field Prep job file.';return}loadJob(j);renderCut();$('impMsg').textContent=`Opened ${j.name||'job'} from ${j.tech||'a tech'}, ${j.pieces.length} pieces.`}));
+  $('impPaste').addEventListener('click',()=>{$('pasteTxt').value='';$('pasteDlg').showModal()});
+}
+//#END
+
+// ---------- wiring ----------
+function init(){
+  $('addType').innerHTML=typeOpts();
+  fillJob();renderEditor();
+  if(!job.name&&job.pieces.length===1)$('jobDet').open=true;
+  JOBF.forEach(([id,k])=>$(id).addEventListener('input',()=>{job[k]=$(id).value;save();renderList()}));
+  $('jGauge').addEventListener('change',()=>{job.gauge=$('jGauge').value;save();refreshAuto()});
+  $('plist').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)select(+b.dataset.i)});
+  $('addBtn').addEventListener('click',()=>{const p=newPiece($('addType').value,cur());job.pieces.splice(job.sel+1,0,p);select(job.sel+1)});
+  $('dupBtn').addEventListener('click',()=>{const c=JSON.parse(JSON.stringify(cur()));c.id=uid();c.label=c.label?c.label+' (copy)':'';job.pieces.splice(job.sel+1,0,c);select(job.sel+1)});
+  $('delBtn').addEventListener('click',()=>{if(job.pieces.length<2)return;job.pieces.splice(job.sel,1);select(Math.max(0,job.sel-1))});
+  $('upBtn').addEventListener('click',()=>{const i=job.sel;if(i<1)return;[job.pieces[i-1],job.pieces[i]]=[job.pieces[i],job.pieces[i-1]];select(i-1)});
+  $('dnBtn').addEventListener('click',()=>{const i=job.sel;if(i>=job.pieces.length-1)return;[job.pieces[i+1],job.pieces[i]]=[job.pieces[i],job.pieces[i+1]];select(i+1)});
+  $('pLabel').addEventListener('input',()=>{cur().label=$('pLabel').value;save();renderList()});
+  $('pNote').addEventListener('input',()=>{cur().note=$('pNote').value;save()});
+  $('pQty').addEventListener('input',()=>{const v=Math.round(parse($('pQty').value));if(v>0){cur().qty=v;save();renderList()}});
+  $('pGauge').addEventListener('change',()=>{cur().gauge=$('pGauge').value;save()});
+  $('pEnds').addEventListener('change',()=>{cur().ends=$('pEnds').value;save()});
+  $('pSplit').addEventListener('change',()=>{cur().split=+$('pSplit').value;update()});
+  $('pTurn').addEventListener('change',()=>{const p=cur(),v=$('pTurn').value,vert=t=>t==='90'||t==='270';
+    // a rect elbow turning up or down puts the duct height in the turn, so swap W and H to keep the duct size
+    if(p.type==='elbow'&&vert(v)!==vert(p.turn)){[p.W,p.H]=[p.H,p.W];renderEditor()}p.turn=v;update()});
+  const onField=e=>{const k=e.target.dataset.k;if(!k)return;const p=cur(),o=T[p.type].fields.find(f=>f[0]===k)[3];
+    if(o&&o.sel){if(k==='preset'){if(PRESETS[e.target.value]){p.legs=PRESETS[e.target.value][1].map(x=>x.slice());renderProf()}p.preset='';e.target.value='';forceFit=true}
+      else{p[k]=e.target.value;if(k==='flat'&&e.target.value==='custom')$('advBox').open=true}}
+    else{const v=parse(e.target.value);p[k]=e.target.value.trim()===''&&o&&o.auto?null:v;if(o&&o.int&&isFinite(p[k]))p[k]=Math.round(p[k])}
+    update()};
+  $('fields').addEventListener('input',onField);$('advFields').addEventListener('input',onField);
+  $('fields').addEventListener('change',onField);
+  $('profEd').addEventListener('input',e=>{const i=e.target.dataset.leg;if(i==null)return;cur().legs[+i][+e.target.dataset.j]=parse(e.target.value);update()});
+  $('profEd').addEventListener('click',e=>{const p=cur();if(e.target.id==='legAdd'){if(p.legs.length)p.legs[p.legs.length-1][1]=p.legs[p.legs.length-1][1]||90;p.legs.push([1,0]);renderProf();update()}
+    const r=e.target.closest('[data-rm]');if(r&&p.legs.length>1){p.legs.splice(+r.dataset.rm,1);p.legs[p.legs.length-1][1]=0;renderProf();update()}});
+  $('tapAdd').addEventListener('click',()=>{const p=cur(),t=newTap(),{q}=readPiece(p);t.at=Math.round((q.L||24)/2);if(p.type==='pipe')t.d=Math.min(6,Math.max(3,Math.floor((q.D||8)*0.6)));p.taps.push(t);renderTaps();update()});
+  $('tapList').addEventListener('input',e=>{const i=e.target.dataset.tap,k=e.target.dataset.tk;if(i==null)return;const t=cur().taps[+i];
+    if(k==='face'||k==='shape'){t[k]=e.target.value;if(k==='shape')renderTaps()}else t[k]=parse(e.target.value);update()});
+  $('tapList').addEventListener('click',e=>{const b=e.target.closest('[data-tapdel]');if(b){cur().taps.splice(+b.dataset.tapdel,1);renderTaps();update()}});
+  $('cutAdd').addEventListener('click',()=>{const p=cur();p.cuts.push(newCut(readPiece(p).q));renderCuts();update()});
+  $('cutList').addEventListener('input',e=>{const i=e.target.dataset.cut,k=e.target.dataset.ck;if(i==null)return;const c=cur().cuts[+i];
+    if(k==='shape'){c.shape=e.target.value;renderCuts()}else c[k]=parse(e.target.value);update()});
+  $('cutList').addEventListener('click',e=>{const p=cur(),b=e.target.closest('button');if(!b)return;
+    if(b.dataset.cutdel!=null)p.cuts.splice(+b.dataset.cutdel,1);
+    else if(b.dataset.cutdup!=null){const c=Object.assign({},p.cuts[+b.dataset.cutdup]);c.x+=Math.max(c.d||0,c.w||0)+1;p.cuts.splice(+b.dataset.cutdup+1,0,c)}
+    else if(b.dataset.cutc!=null){const c=p.cuts[+b.dataset.cutc],{q}=readPiece(p);c.x=q.W/2;c.y=q.H/2}else return;
+    renderCuts();update()});
+  document.querySelectorAll('[data-v]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.v)));
+  $('zin').addEventListener('click',()=>zoom(0.8));$('zout').addEventListener('click',()=>zoom(1.25));
+  $('tagBtn').addEventListener('click',e=>{showTags=!showTags;e.currentTarget.setAttribute('aria-pressed',showTags)});
+  $('allBtn').addEventListener('click',e=>{showAll=!showAll;e.currentTarget.setAttribute('aria-pressed',showAll);forceFit=true;update()});
+  // jobs
+  $('jNew').addEventListener('click',()=>{loadJob(newJob());$('jobDet').open=true});
+  $('jSave').addEventListener('click',()=>{const i=store.jobs.findIndex(j=>j.job.id===job.id),e={saved:Date.now(),job:JSON.parse(JSON.stringify(job))};if(i>=0)store.jobs[i]=e;else store.jobs.unshift(e);save();$('jSave').textContent='Saved';setTimeout(()=>$('jSave').textContent='Save job',1500)});
+  $('jOpen').addEventListener('click',()=>{jobsList();$('jobsDlg').showModal()});
+  $('jobsClose').addEventListener('click',()=>$('jobsDlg').close());
+  $('jobsList').addEventListener('click',e=>{const o=e.target.closest('[data-open]'),d=e.target.closest('[data-del]');
+    if(o){try{const j=cleanJob(JSON.parse(JSON.stringify(store.jobs[+o.dataset.open].job)));j.id=store.jobs[+o.dataset.open].job.id;loadJob(j)}catch(_){}$('jobsDlg').close()}
+    if(d){store.jobs.splice(+d.dataset.del,1);save();jobsList()}});
+  $('jobImp').addEventListener('click',()=>$('jobImpInput').click());
+  $('jobImpInput').addEventListener('change',()=>readFileInput($('jobImpInput'),j=>{if(j){loadJob(j);$('jobsDlg').close()}else $('jobsList').insertAdjacentHTML('beforeend','<li class="warn">That is not a Field Prep job file.</li>')}));
+  $('pasteClose').addEventListener('click',()=>$('pasteDlg').close());
+  $('pasteOk').addEventListener('click',()=>{try{loadJob(cleanJob(JSON.parse($('pasteTxt').value)));$('pasteDlg').close();route()}catch(e){$('pasteOk').textContent='Not a job file'}});
+  // print / send
+  $('mailTo').value=store.mailTo||'';
+  $('mailF').addEventListener('submit',sendMail);
+  $('printBtn').addEventListener('click',()=>print());
+  $('shareBtn').addEventListener('click',share);
+  $('dlJob').addEventListener('click',async()=>{$('mailMsg').textContent=await saveFile(fileBase()+'.json',jobFile(),'application/json')});
+  //#SHOP
+  initShop();
+  //#END
+  addEventListener('hashchange',route);
+  initThree();update();route();
+}
+const PAGES={build:'Build',print:'Print',/*#SHOP*/'cut-files':'Cut',/*#END*/'how-to':'How'};
+function route(){
+  const v=PAGES[location.hash.slice(1)]||'Build';
+  for(const k of new Set(Object.values(PAGES))){$('p'+k).hidden=k!==v;if(k===v)$('t'+k).setAttribute('aria-current','page');else $('t'+k).removeAttribute('aria-current')}
+  if(v==='Print')renderPrint();
+  //#SHOP
+  if(v==='Cut')renderCut();
+  //#END
+  if(v==='Build'&&three){forceFit=true;update()}
+  scrollTo(0,0);
+}
+init();
+}

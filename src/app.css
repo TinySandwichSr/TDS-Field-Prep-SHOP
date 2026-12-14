@@ -1,0 +1,42 @@
+/* Field Prep additions on top of the curb riser base styles */
+.plist{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.plist button{width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;font-weight:600}
+.plist button small{font-weight:400;opacity:.8}
+.plist button[aria-current=true]{background:var(--em);color:#000;border-color:var(--em)}
+.addrow{display:flex;gap:8px;margin-top:8px}.addrow select{flex:1}
+.prow{display:grid;grid-template-columns:2em minmax(0,1fr) minmax(0,1fr) 44px;gap:6px;align-items:center;margin-top:6px}
+.prow span{font-weight:700;text-align:center}
+.prow button{padding:0}
+.phead{display:grid;grid-template-columns:2em minmax(0,1fr) minmax(0,1fr) 44px;gap:6px;font-size:13px;font-weight:600;margin-top:8px}
+textarea.note{min-height:64px;font:inherit;font-size:16px}
+.jobbar{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.jobbar button{flex:1 1 auto}
+#pPrint{max-width:1000px}
+.sheetHead{display:flex;gap:16px;align-items:center;background:#000;color:#fff;padding:12px 16px;border-bottom:4px solid var(--em);border-radius:10px 10px 0 0}
+.sheetHead img{height:44px}
+.sheetHead b{font:italic 800 26px/1.05 "Barlow Condensed",Barlow,sans-serif;text-transform:uppercase}
+.jobinfo{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:4px 16px;padding:12px 14px;background:var(--pink);border-radius:0 0 10px 10px;margin-bottom:14px}
+.jobinfo div{font-size:13px}.jobinfo b{display:block;font-size:16px}
+.pcard{border:1px solid var(--line);border-radius:12px;margin:0 0 14px;overflow:hidden;break-inside:avoid;page-break-inside:avoid}
+.pcard h3{margin:0;padding:8px 12px;background:var(--pink);font:italic 800 22px/1.1 "Barlow Condensed",Barlow,sans-serif;text-transform:uppercase;border-left:6px solid var(--em)}
+.pcard .pc{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px;padding:12px}
+.pcard img{width:100%;height:auto;border-radius:8px;background:linear-gradient(#eef0f2,#cdd2d6)}
+@media(max-width:700px){.pcard .pc{grid-template-columns:minmax(0,1fr)}}
+.pcard table td:first-child{font-weight:600;width:45%}
+.flatbtns button{text-align:left}
+.qt td:last-child,.qt th:last-child{text-align:right}
+.badge{display:inline-block;font-size:12px;font-weight:700;background:var(--em);color:#000;border-radius:6px;padding:0 6px;margin-left:6px;vertical-align:middle}
+.how{max-width:900px;margin:0 auto;padding:0 16px 48px}
+.how h3{font:italic 800 26px/1.1 "Barlow Condensed",Barlow,sans-serif;text-transform:uppercase;margin:26px 0 10px;padding-left:10px;border-left:6px solid var(--em)}
+.how ol,.how ul{padding-left:22px;max-width:70ch}.how li{margin:6px 0}
+.hero{background:#000;color:#fff;margin:0 -16px;padding:24px 16px 28px;border-bottom:4px solid var(--em)}
+.hero h2{font-size:clamp(30px,6vw,46px);margin:0 0 8px;color:#fff}.hero p{max-width:60ch;margin:0;color:#d6d9dc}
+@media print{
+  header,footer.copy,#pBuild,#pCut,#pHow,.noprint{display:none!important}
+  #pPrint{display:block!important;padding:0;max-width:none}
+  body{background:#fff;color:#000}
+  .pcard{border-color:#bbb}
+}
+fieldset.tap{margin:8px 0}
+fieldset.tap button{margin-top:8px}
+#ed .btns button{flex:1 1 auto}
+@media(min-width:861px){section.view{position:sticky;top:0;align-self:start}}
