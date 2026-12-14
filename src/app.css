@@ -83,3 +83,10 @@ fieldset.tap button{margin-top:8px}
 .jobstrip #jsKeep{background:#f59e0b;color:#000;border-color:#f59e0b}
 @media(max-width:600px){.jobstrip .jsb{display:grid;grid-template-columns:1fr 1fr;width:100%}.jobstrip button{padding:11px 8px}.jobstrip.ex .jsc{grid-column:1/-1}}
 @media print{.jobstrip{display:none}}
+#fixBar{position:absolute;left:50%;transform:translateX(-50%);bottom:62px;z-index:6;background:#3a2a05;color:#fff;border:2px solid #f59e0b;border-radius:12px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.35);width:min(560px,calc(100% - 20px));font-size:15px}
+#fixBar b{color:#fcd34d}#fixBar p{margin:0 0 8px}#fixBar .fb{display:flex;gap:6px;flex-wrap:wrap}
+#fixBar button{border-radius:10px;padding:9px 12px;font-weight:700}#fixBar button.pri{background:#f59e0b;border-color:#f59e0b;color:#000;flex:1 1 auto}
+#fixBar button.sec{background:transparent;color:#fff;border:2px solid #9ca3af}
+#placeBar:not([hidden])~#fixBar{display:none}#fixBar:not([hidden])~.tapHint{display:none}
+@media(max-width:480px){#fixBar{bottom:56px;font-size:14px;padding:8px 10px}}
+@media print{#fixBar{display:none}}

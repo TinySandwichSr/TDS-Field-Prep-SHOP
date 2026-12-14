@@ -905,9 +905,17 @@ function update(){
   if(showAll)w=w.concat(runMsgs);
   $('pwarn').innerHTML=w.map(x=>{if(typeof x==='string')return `<p class="warn">${esc(x)}</p>`;if(x.ends)return `<p class="warn">${esc(x.t)} <button class="pri" data-ends="tdc">Use TDC</button></p>`;const f=runFixes[x.fix],a=f&&adapterFor(f.up,f.down);
     return `<p class="warn">${esc(x.t)}${a?`<br><b>Standard fix:</b> ${esc(a.why)} <button class="pri" data-fix="${x.fix}">Add ${esc(a.label)}</button>`:''}</p>`}).join('');
+  fixBarUI();
   if(forceFit||!userMoved)setView(p.type==='plate'&&!showAll?'top':'iso');forceFit=false;
 }
 function select(i){job.sel=i;forceFit=!showAll;renderEditor();update()}
+// adapter recommendations shown right in the 3D view, so they can't be missed
+let fixAt=0,fixHide='';
+function fixBarUI(){const L=runMsgs.filter(x=>typeof x==='object'&&x.fix!=null&&runFixes[x.fix]&&adapterFor(runFixes[x.fix].up,runFixes[x.fix].down));
+  const key=L.map(x=>x.t).join('|'),bar=$('fixBar');if(!L.length||key===fixHide){bar.hidden=true;return}
+  fixAt=fixAt%L.length;const x=L[fixAt],f=runFixes[x.fix],a=adapterFor(f.up,f.down);
+  bar.innerHTML=`<p><b>Openings don't match${L.length>1?` (${fixAt+1} of ${L.length})`:''}.</b> ${esc(x.t)} ${esc(a.why)}</p><div class="fb"><button class="pri" data-fix="${x.fix}">Add ${esc(a.label)}</button>${L.length>1?'<button class="sec" data-fnext>Next</button>':''}<button class="sec" data-fshow="${f.i}">Show me</button><button class="sec" data-fhide>Not now</button></div>`;
+  bar.dataset.key=key;bar.hidden=false}
 
 // ---------- print sheet ----------
 const endName=p=>{const d=T[p.type];return d.ends?ENDS[d.ends].find(e=>e[0]===p.ends)?.[1]:''};
@@ -1174,6 +1182,9 @@ function init(){
   $('holeBtn').addEventListener('click',()=>{if(moveMode)setMoveMode(false);setHoleMode(!holeMode)});
   $('moveBtn').addEventListener('click',()=>setMoveMode(!moveMode));
   $('placeKeep').addEventListener('click',()=>setMoveMode(false));
+  $('fixBar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.fix!=null){fixAt=0;applyFix(+b.dataset.fix)}else if(b.dataset.fnext!=null){fixAt++;fixBarUI()}
+    else if(b.dataset.fshow!=null)select(+b.dataset.fshow);else if(b.dataset.fhide!=null){fixHide=$('fixBar').dataset.key;$('fixBar').hidden=true}});
   $('pwarn').addEventListener('click',e=>{const b=e.target.closest('[data-fix]');if(b)applyFix(+b.dataset.fix);if(e.target.dataset.ends){pushUndo();cur().ends='tdc';renderEditor();update()}});
   document.querySelector('.steps').addEventListener('click',e=>{const b=e.target.closest('[data-step]');if(b)step(b.dataset.step)});
   $('rotBtn').addEventListener('click',()=>{if(moveMode)setMoveMode(false);if(holeMode)setHoleMode(false);if(pop&&pop.kind==='rot')closePop();else openRot()});
