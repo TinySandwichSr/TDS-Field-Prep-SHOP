@@ -262,7 +262,7 @@ fieldset.tap button{margin-top:8px}
   <div class="noprint">
     <h2>Send for quote</h2>
     <p class="hint">Sends this print, a picture of every piece and the job file to TDS from your Gmail.</p>
-    <form id="mailF" class="btns" style="margin-top:0"><input id="mailTo" type="email" inputmode="email" autocomplete="email" placeholder="shop@example.com" aria-label="Send to" required style="flex:1 1 220px;width:auto"><button class="pri" id="mailBtn">Email to TDS</button></form>
+    <form id="mailF" class="btns" style="margin-top:0"><input id="mailTo" type="email" inputmode="email" autocomplete="email" placeholder="admin@tdsfab.com" aria-label="Send to" required style="flex:1 1 220px;width:auto"><button class="pri" id="mailBtn">Email to TDS</button></form>
     <p class="hint" id="mailMsg" role="status"></p>
     <div class="btns"><button id="printBtn">Print or save PDF</button><button id="shareBtn">Share</button><button id="dlJob">Save job file</button><a class="go" href="#build" style="margin-top:0">← Back to build</a></div>
   </div>
@@ -291,10 +291,12 @@ fieldset.tap button{margin-top:8px}
   <p class="hint">Rough numbers from the flat sizes. Set your rates under Shop settings.</p>
   <table class="qt" id="quote"><thead><tr><th>Gauge</th><th>Sheet area</th><th>Weight</th><th>Material</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
   <details class="more"><summary>Shop settings</summary>
+  <p class="hint">Starts on common industry numbers (inches). Change any of them to match your machines; Reset puts the standard numbers back.</p>
   <fieldset><legend>Seams</legend>
     <div class="row"><div><label for="s_pocket">Pittsburgh pocket</label><input id="s_pocket" inputmode="decimal"></div>
     <div><label for="s_flange">Pittsburgh flange</label><input id="s_flange" inputmode="decimal"></div></div>
     <label for="s_gore">Gore joint (each edge)</label><input id="s_gore" inputmode="decimal">
+    <p class="hint">Standard 5/16 Pittsburgh (24 ga and lighter): pocket 13/16 (2 × lock + 3/16), flange 1/4. Gore: 1/4 grooved seam, 3/8 each edge.</p>
   </fieldset>
   <fieldset><legend>End allowances (each end)</legend>
     <div class="row3"><div><label for="s_sd">S and drive</label><input id="s_sd" inputmode="decimal"></div>
@@ -311,7 +313,7 @@ fieldset.tap button{margin-top:8px}
     <div id="rateBox"></div>
   </fieldset>
   <p class="hint">Set these to your shop's numbers. They stay on this device.</p>
-  <button id="sReset">Reset to defaults</button>
+  <button id="sReset">Reset to standard</button>
   </details>
   <a class="go" href="#build">← Back to build</a>
 </section>
@@ -1790,6 +1792,7 @@ const GROUPS=['Duct','Fittings and unions','Flat and bent','Racks, stands and ha
 const RUN_TYPES=TYPES.filter(k=>T[k].grp==='Duct'||T[k].grp==='Fittings and unions');
 
 // ---------- job state ----------
+const QUOTE_TO='admin@tdsfab.com'; // where Send for quote goes by default
 let store={job:null,jobs:[],mailTo:'',prof:null};
 try{store=Object.assign(store,JSON.parse(localStorage.getItem(LS)||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem(LS,JSON.stringify(store))}catch(e){}};
@@ -2471,9 +2474,11 @@ function jobsList(){
 async function readFileInput(el,cb){const f=el.files[0];if(!f)return;try{cb(cleanJob(JSON.parse(await f.text())))}catch(e){cb(null)}el.value=''}
 
 // ---------- flat patterns (SHOP only) ----------
-const PROF_D={pocket:1,flange:0.25,gore:0.375,sd:0.5,tdc:1.375,crimp:0,bd:0.0625,scrap:15,labor:25,steel:1.25};
+// industry-standard defaults: Pittsburgh pocket = 2 x lock + 3/16 for a 5/16 lock (24 ga and lighter), flange just under the lock width
+const PROF_D={pocket:0.8125,flange:0.25,gore:0.375,sd:0.5,tdc:1.375,crimp:0,bd:0.0625,scrap:15,labor:25,steel:1.25};
 const RATE_D={'26 ga galv':1.6,'24 ga galv':1.9,'22 ga galv':2.3,'20 ga galv':2.7,'18 ga galv':3.4,'16 ga galv':4.2,'Aluminum .040':3.5,'Aluminum .063':5.2,'Stainless 22 ga':7.5,'Other (see notes)':2};
-let prof=Object.assign({},PROF_D,store.prof||{});prof.rate=Object.assign({},RATE_D,(store.prof||{}).rate||{});
+let prof=Object.assign({},PROF_D,store.prof||{});if(store.prof&&store.prof.pocket===1)prof.pocket=PROF_D.pocket; // old placeholder
+prof.rate=Object.assign({},RATE_D,(store.prof||{}).rate||{});
 function unfold(b,t){
   // lay a ruled strip flat, triangle by triangle, keeping every 3D edge length
   const n=b.length,B=[[0,0]],Tt=[[0,dist(b[0],t[0])]];
@@ -2687,7 +2692,7 @@ function init(){
   $('pasteClose').addEventListener('click',()=>$('pasteDlg').close());
   $('pasteOk').addEventListener('click',()=>{try{loadJob(cleanJob(JSON.parse($('pasteTxt').value)));$('pasteDlg').close();route()}catch(e){$('pasteOk').textContent='Not a job file'}});
   // print / send
-  $('mailTo').value=store.mailTo||'';
+  $('mailTo').value=store.mailTo||QUOTE_TO;
   $('mailF').addEventListener('submit',sendMail);
   $('printBtn').addEventListener('click',()=>print());
   $('shareBtn').addEventListener('click',share);
