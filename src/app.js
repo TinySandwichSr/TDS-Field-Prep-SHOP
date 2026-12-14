@@ -473,7 +473,7 @@ function initThree(){
   new ResizeObserver(size).observe(el);size();
   (function loop(){requestAnimationFrame(loop);ctl&&ctl.update();ren.render(scene,cam);placeTags()})();
 }
-function measure(){const b=new THREE.Box3();three.group.children.forEach(o=>{if(o.isMesh&&!o.userData.ghost)b.expandByObject(o)});
+function measure(){const b=new THREE.Box3();three.group.children.forEach(o=>{if(o.isMesh&&!o.userData.ghost&&!o.userData.dot)b.expandByObject(o)});
   if(b.isEmpty())return;const sp=b.getBoundingSphere(new THREE.Sphere());fitR=Math.max(sp.radius,6);fitC=sp.center;three.grid.position.y=b.min.y-0.02}
 function setView(v){
   if(!three)return;measure();const c=three.cam,t=fitC?fitC.clone():new THREE.Vector3();
@@ -560,6 +560,7 @@ function build(runOnly){
       if(i===job.sel)r.g.tags.forEach(([t,v])=>tag(t,V(r.xf(v))));
       const c=b.mn.map((v,k)=>(v+b.mx[k])/2);tag(`${i+1}`+(job.pieces[i].qty>1?` ×${job.pieces[i].qty}`:''),V([c[0],c[1],b.mx[2]+2]),1)});
     let x=any?box.mn[0]:0;const y=any?box.mn[1]-12:0,z0=any?box.mn[2]:0;
+    if(moveMode&&!isSide(cur()))addSnapDots(out);
     const loose=side.filter(i=>!job.pieces[i].at);
     side.filter(i=>job.pieces[i].at).forEach(i=>{const p=job.pieces[i],g=out[i].g;if(p.type==='hanger')g.parts=g.parts.filter(s=>!s.ghost);
       const f=placeFns(p,g);addPiece(three.group,g,f.xf,i===job.sel,i);pickInv[i]=f.xfi;pickXf[i]=f.xf;if(i===job.sel)g.tags.forEach(([t,v])=>tag(t,V(f.xf(v))));
@@ -568,6 +569,14 @@ function build(runOnly){
       addPiece(three.group,g,v=>vadd(v,off),i===job.sel,i);pickInv[i]=v=>vsub(v,off);pickXf[i]=v=>vadd(v,off);tag(`${i+1}`+(job.pieces[i].qty>1?` ×${job.pieces[i].qty}`:''),V([x+w/2,y-(b.mx[1]-b.mn[1])-3,z0]),1);x+=w+8});
   }else{const {q,bad}=readPiece(cur());if(bad.length)return;const g=pieceGeom(q),xf=v=>vadd(v,g.off);addPiece(three.group,g,xf,false,job.sel);pickInv[job.sel]=v=>vsub(v,g.off);
     g.tags.forEach(([t,v])=>tag(t,V(xf(v))))}
+}
+// green snap dots: open duct ends and hole collars you can mate the picked piece to
+function addSnapDots(out){
+  const ends=[];out.forEach((r,i)=>{if(!r||!r.xf||!r.g.ports)return;for(const k of ['in','out']){const pt=r.g.ports[k],s=pt.shape;ends.push({i,o:r.xf(pt.pos),rad:Math.max(1.5,(s.d||Math.max(s.w,s.h))*0.18)})}});
+  const mat=new THREE.MeshBasicMaterial({color:0x22c55e,depthTest:false,transparent:true,opacity:.9}),geo=new THREE.SphereGeometry(1,20,14);
+  const dot=(o,rad,ud)=>{const m=new THREE.Mesh(geo,mat);m.position.copy(V(o));m.scale.setScalar(rad);m.renderOrder=10;m.userData=Object.assign({dot:1},ud);three.group.add(m)};
+  ends.forEach(e=>{if(e.i===job.sel)return;if(ends.some(f=>f!==e&&f.i!==e.i&&dist(f.o,e.o)<0.3))return;dot(e.o,e.rad,{pi:e.i})});
+  out.forEach((r,i)=>{if(!r||!r.xf||i===job.sel)return;r.g.parts.forEach(s=>{if(s.name!=='tap collar')return;const c=s.t.reduce((a,v)=>vadd(a,vmul(v,1/s.t.length)),[0,0,0]);dot(r.xf(c),1.5,{pi:i,tap:s.tap})})});
 }
 function placeTags(){
   if(!three)return;const w=three.el.clientWidth,h=three.el.clientHeight;
@@ -612,10 +621,12 @@ function initPick(){
   el.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>8){down=null;return}down=null;
     const b=el.getBoundingClientRect();m.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);
     rc.setFromCamera(m,three.cam);
-    if(moveMode){const hit=rc.intersectObjects(three.group.children.filter(o=>o.isMesh&&!o.userData.ghost&&o.userData.pi!=null&&o.userData.pi!==job.sel))[0];
+    if(moveMode){const dh=rc.intersectObjects(three.group.children.filter(o=>o.userData.dot))[0];
+      if(dh){const u=dh.object.userData;placeAt(toModel(dh.object.position),[0,0,1],u.pi,u.tap);return}
+      const hit=rc.intersectObjects(three.group.children.filter(o=>o.isMesh&&!o.userData.ghost&&!o.userData.dot&&o.userData.pi!=null&&o.userData.pi!==job.sel))[0];
       if(hit){const nn=hit.face?hit.face.normal.clone():new THREE.Vector3(0,1,0);if(nn.dot(rc.ray.direction)>0)nn.negate();placeAt(toModel(hit.point),toModel(nn),hit.object.userData.pi,hit.object.userData.tap)}
       else{const gp=new THREE.Vector3();if(rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-three.grid.position.y),gp))placeAt(toModel(gp),[0,0,1],null);else say('Tap a part or the floor grid.')}
-      return}const hit=rc.intersectObjects(three.group.children.filter(o=>o.isMesh&&!o.userData.ghost&&o.userData.pi!=null))[0];
+      return}const hit=rc.intersectObjects(three.group.children.filter(o=>o.isMesh&&!o.userData.ghost&&!o.userData.dot&&o.userData.pi!=null))[0];
     onPick(hit)});
 }
 function onPick(hit){
@@ -640,6 +651,10 @@ function setMoveMode(on){
   if(on){
     if(holeMode)setHoleMode(false);closePop();if(!showAll){showAll=true;store.view='run';$('allBtn').setAttribute('aria-pressed',true);update()}}
   moveMode=on;$('moveBtn').setAttribute('aria-pressed',on);$('view').classList.toggle('holing',on);
+  const p=cur(),n=pName(p,job.sel);$('placeBar').hidden=!on;
+  $('placeTxt').textContent=p.type==='hanger'?`Where does ${n} go? Tap the duct to hang it.`:isSide(p)?`Where does ${n} go? Tap a spot on a duct, another part or the floor.`
+    :`Where does ${n} go? Tap a green dot to snap it onto that end or hole.`+(p.at||job.sel===0?'':' Right now it is on the end of the piece before it.');
+  $('placeKeep').textContent=isSide(p)&&!p.at?'Leave it aside':'Keep it here';build();
   $('hint').textContent=on?(cur().type==='hanger'?'Tap the duct to hang it there':isSide(cur())?'Tap where it goes: a duct, another part or the floor':'Tap a duct end or a hole to mate to it, or tap where this run starts'):HINT0}
 const s16=v=>Math.round(v*16)/16;
 function placeAt(P,nrm,hostPi,tapIx){
@@ -760,8 +775,7 @@ function openAdd(){
   $('addGrid').innerHTML=GROUPS.map(g=>`<h3>${esc(g)}</h3><div class="tgrid">${TYPES.filter(k=>T[k].grp===g).map(k=>`<button data-add="${k}"><b>${esc(T[k].name)}</b><small>${esc(BLURB[k]||'')}</small></button>`).join('')}</div>`).join('');
   $('addDlg').showModal()}
 function addPart(type){pushUndo();const p=newPiece(type,cur());job.pieces.splice(job.sel+1,0,p);$('addDlg').close();select(job.sel+1);
-  if(RUN_TYPES.includes(type)){say(`${T[type].name} snapped onto the end. Rotate turns it, Move / mate puts it somewhere else.`);return}
-  if(three&&job.pieces.some(q=>!isSide(q))){setMoveMode(true);say(type==='hanger'?'Now tap the duct to hang it.':'Now tap where it goes, or tap Move / mate to leave it aside.')}else say(`Added ${T[type].name}.`)}
+  if(three&&job.pieces.length>1)setMoveMode(true);else say(`Added ${T[type].name}.`)}
 function step(n){
   if(n==='1')openAdd();
   else if(n==='2'){if(job.pieces.length<2&&!isSide(cur())){say('Add a second part first, then snap it on.');openAdd()}else setMoveMode(true)}
@@ -1096,6 +1110,7 @@ function init(){
   $('rmBtn').addEventListener('click',removePart);$('undoBtn').addEventListener('click',undo);
   $('holeBtn').addEventListener('click',()=>{if(moveMode)setMoveMode(false);setHoleMode(!holeMode)});
   $('moveBtn').addEventListener('click',()=>setMoveMode(!moveMode));
+  $('placeKeep').addEventListener('click',()=>setMoveMode(false));
   document.querySelector('.steps').addEventListener('click',e=>{const b=e.target.closest('[data-step]');if(b)step(b.dataset.step)});
   $('rotBtn').addEventListener('click',()=>{if(moveMode)setMoveMode(false);if(holeMode)setHoleMode(false);if(pop&&pop.kind==='rot')closePop();else openRot()});
   $('placeBox').addEventListener('click',e=>{if(e.target.id==='atMove')setMoveMode(true);if(e.target.id==='atRot')openRot();if(e.target.id==='atClear'){pushUndo();delete cur().at;renderPlace();update()}});
