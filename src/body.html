@@ -2,6 +2,7 @@
 <nav><a href="#build" id="tBuild" aria-current="page">Build</a><a href="#print" id="tPrint">Print</a><!--#SHOP--><a href="#cut-files" id="tCut">Cut files</a><!--#END--><a href="#how-to" id="tHow">How to</a></nav></header>
 
 <main id="pBuild">
+<ol class="steps" aria-label="How it works"><li><button data-step="1"><b>1</b> Pick<span> a part</span></button></li><li><button data-step="2"><b>2</b> Snap<span> it on</span></button></li><li><button data-step="3"><b>3</b> Check<span> sizes</span></button></li><li><button data-step="4" class="go"><b>4</b> <span>Send for quote</span><em>Quote</em></button></li></ol>
 <aside>
   <details class="info" id="jobDet"><summary>Job: <span id="jobTitle" style="margin-left:6px"></span></summary>
     <label for="jName">Job name</label><input id="jName" placeholder="Smith Dental RTU 2">
@@ -45,7 +46,7 @@
 <section class="view">
   <div id="view"><div id="loading">Loading 3D view…</div>
     <div class="vbar"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button data-v="iso" aria-label="Reset view">Reset</button><button data-v="top">Top</button><button data-v="side">Side</button><button id="tagBtn" aria-pressed="true">Labels</button><button id="allBtn" aria-pressed="true">Assembly</button></div>
-    <div class="abar"><button id="addBtn2" class="pri">+ Part</button><button id="holeBtn" aria-pressed="false">Add hole</button><button id="moveBtn" aria-pressed="false">Move</button><button id="rmBtn">Remove</button><button id="undoBtn" disabled>Undo</button></div>
+    <div class="abar"><button id="addBtn2" class="pri">+ Part</button><button id="holeBtn" aria-pressed="false">Add hole</button><button id="moveBtn" aria-pressed="false">Move / mate</button><button id="rotBtn">Rotate</button><button id="rmBtn">Remove</button><button id="undoBtn" disabled>Undo</button></div>
     <div id="hint" class="tapHint">Drag to spin · pinch to zoom · tap a part to pick it</div>
     <div id="pop" hidden></div>
   </div>
@@ -120,7 +121,8 @@
     <li>Tap <b>+ Part</b> and pick what you need. It joins onto the part you have picked. Tap any part in the 3D view to pick it; <b>Remove</b> takes it out and <b>Undo</b> brings it back.</li>
     <li>Type the sizes. The 3D view updates as you type. Drag to spin it, pinch to zoom.</li>
     <li>Need a hole? Tap <b>Add hole</b>, then tap the spot on the duct, pipe or sheet. Set its size in the box that pops up. Tap an existing hole to change or delete it. Pick <b>Through both walls</b> if it goes all the way through.</li>
-    <li>Build the whole assembly: pick a hanger, stand, rail or sheet and tap <b>Move</b>, then tap where it goes. A hanger snaps around the duct you tap and takes its size. Tap the bottom of a duct to put a rail under it. Turn it or nudge it with the numbers under <b>Place in the assembly</b>.</li>
+    <li>Build the whole assembly: pick a hanger, stand, rail or sheet and tap <b>Move</b>, then tap where it goes. A hanger snaps around the duct you tap and takes its size. Tap the bottom of a duct to put a rail under it. Nudge it with the numbers under <b>Place in the assembly</b>.</li>
+    <li>To join parts, pick one, tap <b>Move / mate</b>, then tap the open end of another duct or a hole collar. It snaps on and takes that size. Tap <b>Rotate</b> to turn, tip or roll the picked part 90° at a time; on an elbow, <b>Point elbow</b> swings it left, up, right or down.</li>
     <li>Set the quantity, gauge and ends. Put anything special in <b>Notes for the shop</b>.</li>
   </ol>
   <h3>What you can build</h3>
