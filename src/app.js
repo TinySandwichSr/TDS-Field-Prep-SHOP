@@ -529,7 +529,7 @@ function addPiece(g,geo,xf,hl,pi){
       const c=s.b.reduce((a,v)=>vadd(a,vmul(v,1/n)),[0,0,0]);let nv=vnorm(s.t.reduce((a,v,i)=>vadd(a,vsub(v,s.b[i])),[0,0,0]));
       if(!isFinite(nv[0]))nv=[0,0,1];const sag=Math.max(0,...s.b.map(v=>vdot(vsub(v,c),nv))),cc=vadd(c,vmul(nv,sag+0.02)),hp=[];
       for(let i=0;i<n;i++){const j=(i+1)%n;hp.push(P(cc),P(vadd(s.b[i],vmul(nv,.02))),P(vadd(s.b[j],vmul(nv,.02))))}
-      const hg=new THREE.BufferGeometry().setFromPoints(hp);hg.computeVertexNormals();const hm=new THREE.Mesh(hg,M.hole);hm.userData={pi,tap:s.tap};g.add(hm)}
+      const hg=new THREE.BufferGeometry().setFromPoints(hp);hg.computeVertexNormals();const hm=new THREE.Mesh(hg,M.hole);hm.userData={pi,tap:s.tap,hole:1};g.add(hm)}
     if(soft.length)g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(soft),M.soft));
   }
   for(const pl of geo.plates){
@@ -1033,6 +1033,16 @@ function jobsList(){
 async function readFileInput(el,cb){const f=el.files[0];if(!f)return;try{cb(cleanJob(JSON.parse(await f.text())))}catch(e){cb(null)}el.value=''}
 
 //#SHOP
+// ---------- 3D model export (SHOP only): the whole assembly as an STL, inches, Z up ----------
+function stl(){if(!three)return '';const was=showAll;showAll=true;build();three.scene.updateMatrixWorld(true);
+  const L=['solid TDS_Field_Prep'],v=new THREE.Vector3(),P=[0,0,0].map(()=>new THREE.Vector3());let n=0;
+  three.group.traverse(o=>{const u=o.userData||{};if(!o.isMesh||u.dot||u.ghost||u.hole||u.pi==null)return;const g=o.geometry,pos=g.attributes.position;if(!pos)return;
+    const idx=g.index,cnt=idx?idx.count:pos.count;
+    for(let i=0;i+2<cnt;i+=3){for(let k=0;k<3;k++){P[k].fromBufferAttribute(pos,idx?idx.getX(i+k):i+k).applyMatrix4(o.matrixWorld)}
+      const a=P.map(toModel),e1=vsub(a[1],a[0]),e2=vsub(a[2],a[0]),nn=vcross(e1,e2),l=Math.hypot(...nn);if(l<1e-12)continue;const f=x=>x.toFixed(4);
+      L.push(` facet normal ${nn.map(x=>f(x/l)).join(' ')}`,'  outer loop',...a.map(p=>`   vertex ${p.map(f).join(' ')}`),'  endloop',' endfacet');n++}});
+  L.push('endsolid TDS_Field_Prep');showAll=was;build();return n?`${L.join('\n')}\n`:''}
+
 // ---------- flat patterns (SHOP only) ----------
 // industry-standard defaults: Pittsburgh pocket = 2 x lock + 3/16 for a 5/16 lock (24 ga and lighter), flange just under the lock width
 const PROF_D={pocket:0.8125,flange:0.25,gore:0.375,sd:0.5,tdc:1.375,crimp:0,bd:0.0625,scrap:15,labor:25,steel:1.25};
@@ -1134,13 +1144,32 @@ function dxf(f,withBends){
   L.push('0','ENDSEC','0','EOF');return L.join('\r\n')+'\r\n';
 }
 let flatsNow=[];
+// flat pattern drawing: cut lines solid, bend lines dashed blue, holes; big view adds overall dimensions
+function flatSvg(f,big){const P=f.polys.flat().concat(f.circles.flatMap(([x,y,r])=>[[x-r,y-r],[x+r,y+r]]));if(!P.length)return '';
+  let x0=Math.min(...P.map(p=>p[0])),x1=Math.max(...P.map(p=>p[0])),y0=Math.min(...P.map(p=>p[1])),y1=Math.max(...P.map(p=>p[1]));
+  const W=x1-x0||1,H=y1-y0||1,m=big?Math.max(W,H)*0.12+2:Math.max(W,H)*0.04,X=x=>(x-x0).toFixed(3),Y=y=>(y1-y).toFixed(3),ts=Math.max(W,H)*(big?0.035:0);
+  let o=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${(-m).toFixed(2)} ${(-m).toFixed(2)} ${(W+2*m).toFixed(2)} ${(H+2*m).toFixed(2)}" class="${big?'fbig':'fsm'}">`;
+  o+=`<path fill-rule="evenodd" d="${f.polys.map(p=>'M'+p.map(q=>X(q[0])+' '+Y(q[1])).join('L')+'Z').join('')}" fill="#e8edf0" stroke="#b91c1c" stroke-width="${big?1.6:1.2}" vector-effect="non-scaling-stroke"/>`;
+  o+=f.circles.map(([x,y,r])=>`<circle cx="${X(x)}" cy="${Y(y)}" r="${r.toFixed(3)}" fill="#fff" stroke="#b91c1c" stroke-width="${big?1.6:1.2}" vector-effect="non-scaling-stroke"/>`).join('');
+  o+=f.bends.map(([a,b])=>`<line x1="${X(a[0])}" y1="${Y(a[1])}" x2="${X(b[0])}" y2="${Y(b[1])}" stroke="#2563eb" stroke-width="${big?1.4:1}" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>`).join('');
+  if(big){const d=m*0.45,st='stroke="#111" stroke-width="1" vector-effect="non-scaling-stroke"',tx=`font-size="${ts.toFixed(2)}" font-family="Barlow,sans-serif" font-weight="700" fill="#111" text-anchor="middle"`;
+    o+=`<line x1="0" y1="${(H+d).toFixed(2)}" x2="${W.toFixed(2)}" y2="${(H+d).toFixed(2)}" ${st}/><line x1="0" y1="${H.toFixed(2)}" x2="0" y2="${(H+d*1.4).toFixed(2)}" ${st}/><line x1="${W.toFixed(2)}" y1="${H.toFixed(2)}" x2="${W.toFixed(2)}" y2="${(H+d*1.4).toFixed(2)}" ${st}/>`;
+    o+=`<text x="${(W/2).toFixed(2)}" y="${(H+d+ts*1.2).toFixed(2)}" ${tx}>${fr(W)}</text>`;
+    o+=`<line x1="${(-d).toFixed(2)}" y1="0" x2="${(-d).toFixed(2)}" y2="${H.toFixed(2)}" ${st}/><line x1="0" y1="0" x2="${(-d*1.4).toFixed(2)}" y2="0" ${st}/><line x1="0" y1="${H.toFixed(2)}" x2="${(-d*1.4).toFixed(2)}" y2="${H.toFixed(2)}" ${st}/>`;
+    o+=`<text x="${(-d-ts*0.5).toFixed(2)}" y="${(H/2).toFixed(2)}" ${tx} transform="rotate(-90 ${(-d-ts*0.5).toFixed(2)} ${(H/2).toFixed(2)})">${fr(H)}</text>`}
+  return o+'</svg>'}
+function viewFlat(i){const f=flatsNow[i];if(!f)return;$('flatT').textContent=`P${f.pi+1} ${f.part} ×${f.qty}`;
+  $('flatInfo').textContent=`${f.piece} · ${f.gauge} · flat ${fr(f.w)} × ${fr(f.h)} in`+(f.btxt?` · ${f.btxt}`:'')+(f.circles.length?` · ${f.circles.length} hole${f.circles.length>1?'s':''}`:'');
+  $('flatBox').innerHTML=flatSvg(f,true);$('flatDlg').dataset.i=i;$('flatPrev').disabled=i<=0;$('flatNext').disabled=i>=flatsNow.length-1;if(!$('flatDlg').open)$('flatDlg').showModal()}
 const flatName=f=>{const same=flatsNow.filter(o=>o.pi===f.pi&&o.part===f.part),k=same.length>1?String.fromCharCode(65+same.indexOf(f)):'';return `${fileBase()}_P${f.pi+1}_${f.part.replace(/[^A-Za-z0-9]+/g,'-')}${k}_x${f.qty}.dxf`};
 function renderCut(){
   const all=job.pieces.map((p,i)=>pieceFlats(p,i));flatsNow=all.flatMap(a=>a.flats);const mem=all.flatMap(a=>a.members),warn=all.flatMap(a=>a.warn);
   const sheets=flatsNow.reduce((s,f)=>s+f.qty,0);
   $('cutSum').innerHTML=[['Job',job.name||'untitled'],['Tech',job.tech||'–'],['Pieces',job.pieces.reduce((s,p)=>s+p.qty,0)],['Flat parts to cut',sheets],['Stock cuts',mem.reduce((s,m)=>s+m.n,0)]].map(([a,b])=>`<div>${a}<b>${esc(b)}</b></div>`).join('');
   $('cutWarn').innerHTML=warn.map(x=>`<p class="warn">${esc(x)}</p>`).join('');
-  $('dxfBtns').innerHTML=flatsNow.map((f,i)=>`<button data-dxf="${i}">P${f.pi+1} ${esc(f.part)} ×${f.qty}<small style="display:block;font-weight:400;font-size:13px">${esc(f.piece)} · ${fr(f.w)} × ${fr(f.h)}${Math.max(f.w,f.h)>60?' · over 60, nest at 45°':''}</small></button>`).join('')||'<p class="hint">No sheet metal parts in this job.</p>';
+  $('dxfBtns').innerHTML=flatsNow.map((f,i)=>`<div class="fcard"><button class="fprev" data-fview="${i}" aria-label="View flat pattern P${f.pi+1} ${esc(f.part)} large">${flatSvg(f,false)}</button>
+    <div class="fmeta"><b>P${f.pi+1} ${esc(f.part)} ×${f.qty}</b><small>${esc(f.piece)} · ${esc(f.gauge)}</small><small>Flat ${fr(f.w)} × ${fr(f.h)}${f.btxt?' · '+esc(f.btxt):''}${Math.max(f.w,f.h)>60?' · over 60, nest at 45°':''}</small>
+    <span class="fbtns"><button data-fview="${i}">View large</button><button class="pri" data-dxf="${i}">Save DXF</button></span></div></div>`).join('')||'<p class="hint">No sheet metal parts in this job.</p>';
   $('cut').tBodies[0].innerHTML=flatsNow.map(f=>`<tr><td><b>P${f.pi+1}</b> ${esc(f.piece)}<small>${esc(f.part)}</small></td><td>${f.qty}</td><td>${esc(f.gauge)}</td><td>${fr(f.w)} × ${fr(f.h)}</td><td>${esc(f.btxt)}</td></tr>`).join('');
   $('memBox').hidden=!mem.length;
   $('mem').tBodies[0].innerHTML=mem.map(m=>`<tr><td><b>P${m.pi+1}</b> ${esc(m.piece)}<small>${esc(m.name)}</small></td><td>${esc(STOCK[m.s].n)}</td><td>${fr(m.len)}</td><td>${esc(m.cut)}</td><td>${m.n}</td></tr>`).join('');
@@ -1163,7 +1192,11 @@ function initShop(){
     else if(t.dataset.g){const v=parse(t.value);if(isFinite(v)&&v>=0)prof.rate[t.dataset.g]=v}else return;
     store.prof=prof;save();renderCut()});
   $('sReset').addEventListener('click',()=>{prof=Object.assign({},PROF_D,{rate:Object.assign({},RATE_D)});store.prof=prof;save();fillProf();renderCut()});
-  $('dxfBtns').addEventListener('click',async e=>{const b=e.target.closest('[data-dxf]');if(!b)return;const f=flatsNow[+b.dataset.dxf];$('dxfMsg').textContent=await saveFile(flatName(f),dxf(f,$('bendLayer').checked),'application/dxf')});
+  $('flatClose').addEventListener('click',()=>$('flatDlg').close());
+  $('flatPrev').addEventListener('click',()=>viewFlat(+$('flatDlg').dataset.i-1));$('flatNext').addEventListener('click',()=>viewFlat(+$('flatDlg').dataset.i+1));
+  $('flatSave').addEventListener('click',async()=>{const f=flatsNow[+$('flatDlg').dataset.i];if(f)$('flatMsg').textContent=await saveFile(flatName(f),dxf(f,$('bendLayer').checked),'application/dxf')});
+  $('dxfBtns').addEventListener('click',async e=>{const v=e.target.closest('[data-fview]');if(v){$('flatMsg').textContent='';viewFlat(+v.dataset.fview);return}const b=e.target.closest('[data-dxf]');if(!b)return;const f=flatsNow[+b.dataset.dxf];$('dxfMsg').textContent=await saveFile(flatName(f),dxf(f,$('bendLayer').checked),'application/dxf')});
+  $('stlBtn').addEventListener('click',async()=>{const t=stl();$('stlMsg').textContent=t?await saveFile(fileBase()+'_3D_model.stl',t,'model/stl'):'Open the Build tab once so the 3D view loads, then try again.'});
   $('dxfAll').addEventListener('click',async()=>{let m='';for(const f of flatsNow){m=await saveFile(flatName(f),dxf(f,$('bendLayer').checked),'application/dxf');await new Promise(r=>setTimeout(r,250))}$('dxfMsg').textContent=flatsNow.length?`Saved ${flatsNow.length} DXF files.`:m});
   $('impFile').addEventListener('click',()=>$('impInput').click());
   $('impInput').addEventListener('change',()=>readFileInput($('impInput'),j=>{if(!j){$('impMsg').textContent='That is not a Field Prep job file.';return}loadJob(j);renderCut();$('impMsg').textContent=`Opened ${j.name||'job'} from ${j.tech||'a tech'}, ${j.pieces.length} pieces.`}));
