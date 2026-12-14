@@ -71,3 +71,8 @@ fieldset.tap button{margin-top:8px}
 #placeBar:not([hidden])~.tapHint{display:none}
 @media(max-width:480px){#placeBar{font-size:14px;bottom:56px}}
 #pop .jgrid{grid-template-columns:1fr 1fr 1fr}#pop .jgrid button.pri{background:#22c55e;color:#000;border-color:#22c55e}@media(max-width:480px){#pop .jgrid{grid-template-columns:1fr 1fr}#pop .jgrid .pri{grid-column:1/-1}}
+.jobstrip{grid-column:1/-1;order:-3;display:flex;align-items:center;gap:8px;padding:6px 10px;background:#0b1a12;color:#fff;border-bottom:1px solid #22313a;flex-wrap:wrap}
+#jsName{flex:1 1 140px;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jobstrip .jsb{display:flex;gap:6px;flex-wrap:wrap}.jobstrip button{padding:6px 10px;font-size:14px}
+.jobstrip.ex{background:#3a2a05;border-bottom-color:#f59e0b}.jobstrip.ex #jsName{color:#fde68a}.jobstrip #jsKeep{background:#f59e0b;color:#000;border-color:#f59e0b}
+@media print{.jobstrip{display:none}}
