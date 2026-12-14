@@ -46,9 +46,10 @@
 <section class="view">
   <div id="view"><div id="loading">Loading 3D view…</div>
     <div class="vbar"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button data-v="iso" aria-label="Reset view">Reset</button><button data-v="top">Top</button><button data-v="side">Side</button><button id="tagBtn" aria-pressed="true">Labels</button><button id="allBtn" aria-pressed="true">Assembly</button></div>
-    <div class="abar"><button id="addBtn2" class="pri">+ Part</button><button id="holeBtn" aria-pressed="false">Add hole</button><button id="moveBtn" aria-pressed="false">Move / mate</button><button id="rotBtn">Rotate</button><button id="rmBtn">Remove</button><button id="undoBtn" disabled>Undo</button></div>
+    <div class="abar"><button id="addBtn2" class="pri">+ Part</button><button id="holeBtn" aria-pressed="false">Add hole</button><button id="moveBtn" aria-pressed="false">Move / mate</button><button id="rotBtn">Rotate / align</button><button id="rmBtn">Remove</button><button id="undoBtn" disabled>Undo</button></div>
     <div id="hint" class="tapHint">Drag to spin · pinch to zoom · tap a part to pick it</div>
     <div id="pop" hidden></div>
+    <div id="placeBar" hidden><span id="placeTxt"></span><button id="placeKeep">Keep it here</button></div>
   </div>
 </section>
 </main>
@@ -123,6 +124,7 @@
     <li>Need a hole? Tap <b>Add hole</b>, then tap the spot on the duct, pipe or sheet. Set its size in the box that pops up. Tap an existing hole to change or delete it. Pick <b>Through both walls</b> if it goes all the way through.</li>
     <li>Build the whole assembly: pick a hanger, stand, rail or sheet and tap <b>Move</b>, then tap where it goes. A hanger snaps around the duct you tap and takes its size. Tap the bottom of a duct to put a rail under it. Nudge it with the numbers under <b>Place in the assembly</b>.</li>
     <li>To join parts, pick one, tap <b>Move / mate</b>, then tap the open end of another duct or a hole collar. It snaps on and takes that size. Tap <b>Rotate</b> to turn, tip or roll the picked part 90° at a time; on an elbow, <b>Point elbow</b> swings it left, up, right or down.</li>
+    <li>After you mate a piece, <b>Align openings</b> turns it so the openings line up and sizes it to match. <b>Spin on joint</b> turns it 90° on the joint, and <b>Flip ends</b> puts its other end on the joint. If the sizes still differ, the app recommends the standard adapter (transition, reducer or square to round at 30° max taper) and adds it with one tap. Rect duct over 30 in gets TDC flanges, smaller gets S and drive.</li>
     <li>Set the quantity, gauge and ends. Put anything special in <b>Notes for the shop</b>.</li>
   </ol>
   <h3>What you can build</h3>

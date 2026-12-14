@@ -66,3 +66,8 @@ fieldset.tap button{margin-top:8px}
 .steps button.go{background:var(--em);color:#000;border-color:var(--em)}.steps button.go b{background:#000;color:var(--em)}
 .steps em{display:none;font-style:normal}@media(max-width:600px){.steps button span{display:none}.steps em{display:inline}}@media(max-width:480px){.steps{padding:6px;gap:4px}.steps button{padding:6px 4px;font-size:13px}.steps button b{width:18px;height:18px;margin-right:4px}}
 @media print{.steps{display:none}}
+#placeBar{position:absolute;left:50%;transform:translateX(-50%);bottom:62px;z-index:6;display:flex;align-items:center;gap:10px;background:#0b1a12;color:#fff;border:2px solid #22c55e;border-radius:12px;padding:8px 8px 8px 14px;box-shadow:0 6px 20px rgba(0,0,0,.35);width:max-content;max-width:calc(100% - 20px);font-weight:600}
+#placeBar button{background:#22c55e;color:#000;border:0;white-space:nowrap}
+#placeBar:not([hidden])~.tapHint{display:none}
+@media(max-width:480px){#placeBar{font-size:14px;bottom:56px}}
+#pop .jgrid{grid-template-columns:1fr 1fr 1fr}#pop .jgrid button.pri{background:#22c55e;color:#000;border-color:#22c55e}@media(max-width:480px){#pop .jgrid{grid-template-columns:1fr 1fr}#pop .jgrid .pri{grid-column:1/-1}}
