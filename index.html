@@ -142,6 +142,24 @@ fieldset.tap{margin:8px 0}
 fieldset.tap button{margin-top:8px}
 #ed .btns button{flex:1 1 auto}
 @media(min-width:861px){section.view{position:sticky;top:0;align-self:start}}
+.abar{position:absolute;left:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;z-index:4}
+.abar button{background:rgba(255,255,255,.92);color:#0b1a12;border:1px solid #9bb5a6}
+.abar button.pri{background:var(--em);color:#000;border-color:var(--em)}
+.abar button[aria-pressed=true]{background:#ff6b1a;color:#fff;border-color:#ff6b1a}
+.abar button:disabled{opacity:.5}
+.tapHint{top:auto;bottom:62px;transition:background .2s}
+.tapHint.on{background:#ff6b1a;color:#000;font-weight:600;white-space:normal;text-align:center;max-width:90%}
+#view.holing canvas{cursor:crosshair}
+#pop{position:absolute;z-index:5;right:10px;top:60px;width:min(300px,calc(100% - 20px));background:var(--bg);color:var(--ink);border:2px solid var(--em);border-radius:12px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.3);max-height:calc(100% - 130px);overflow:auto}
+#pop .sh{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#pop .shf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 8px}
+#pop label{margin-top:6px}
+#addDlg{max-width:760px}
+#addDlg h3{margin:14px 0 6px;font:italic 800 20px/1.1 "Barlow Condensed",Barlow,sans-serif;text-transform:uppercase}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:8px}
+.tgrid button{text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px}
+.tgrid small{font-weight:400;opacity:.8;font-size:13px}
+@media(max-width:480px){.abar{left:6px;right:6px;gap:4px}.abar button{padding:7px 9px;font-size:14px}}
 
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -167,7 +185,7 @@ fieldset.tap button{margin-top:8px}
 
   <label>Pieces <span class="hint" style="font-weight:400">(duct joins in this order)</span></label>
   <ul class="plist" id="plist"></ul>
-  <div class="addrow"><select id="addType" aria-label="Piece type to add"></select><button class="pri" id="addBtn">Add</button></div><p class="hint" style="margin-top:4px">New duct pieces start at the size of the piece before them.</p>
+  <button class="pri" id="addBtn" style="width:100%;margin-top:8px">+ Add a part</button><p class="hint" style="margin-top:4px">New duct pieces start at the size of the piece before them.</p>
 
   <fieldset id="ed"><legend id="edT">Piece</legend>
     <div class="row"><div><label for="pLabel">Label</label><input id="pLabel" placeholder="e.g. Supply drop, Rack 1"></div>
@@ -193,8 +211,10 @@ fieldset.tap button{margin-top:8px}
 
 <section class="view">
   <div id="view"><div id="loading">Loading 3D view…</div>
-    <div class="vbar"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button data-v="iso" aria-label="Reset view">Reset</button><button data-v="top">Top</button><button data-v="side">Side</button><button id="tagBtn" aria-pressed="true">Labels</button><button id="allBtn" aria-pressed="false">Whole run</button></div>
-    <div id="hint" class="tapHint">Drag to spin · pinch to zoom</div>
+    <div class="vbar"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button data-v="iso" aria-label="Reset view">Reset</button><button data-v="top">Top</button><button data-v="side">Side</button><button id="tagBtn" aria-pressed="true">Labels</button><button id="allBtn" aria-pressed="true">Assembly</button></div>
+    <div class="abar"><button id="addBtn2" class="pri">+ Part</button><button id="holeBtn" aria-pressed="false">Add hole</button><button id="rmBtn">Remove</button><button id="undoBtn" disabled>Undo</button></div>
+    <div id="hint" class="tapHint">Drag to spin · pinch to zoom · tap a part to pick it</div>
+    <div id="pop" hidden></div>
   </div>
 </section>
 </main>
@@ -264,8 +284,9 @@ fieldset.tap button{margin-top:8px}
   <h3>Build the job</h3>
   <ol>
     <li>Open <b>Job</b> at the top and fill in the job name, customer, site and your name.</li>
-    <li>Pick a piece type under <b>Pieces</b> and tap <b>Add</b>. Add as many as the job needs.</li>
+    <li>Tap <b>+ Part</b> and pick what you need. It joins onto the part you have picked. Tap any part in the 3D view to pick it; <b>Remove</b> takes it out and <b>Undo</b> brings it back.</li>
     <li>Type the sizes. The 3D view updates as you type. Drag to spin it, pinch to zoom.</li>
+    <li>Need a hole? Tap <b>Add hole</b>, then tap the spot on the duct, pipe or sheet. Set its size in the box that pops up. Tap an existing hole to change or delete it.</li>
     <li>Set the quantity, gauge and ends. Put anything special in <b>Notes for the shop</b>.</li>
   </ol>
   <h3>What you can build</h3>
@@ -302,6 +323,11 @@ fieldset.tap button{margin-top:8px}
 </section>
 
 <footer class="copy">© 2026 TDS Fabrication LLC, all rights reserved · Field Prep Shop, Dec 14 2026</footer>
+
+<dialog id="addDlg"><h2 style="margin-top:4px">Add a part</h2>
+<p class="hint">It goes after the part you have picked. Duct parts join to its end and start at its size.</p>
+<div id="addGrid"></div>
+<div class="btns"><button id="addClose">Close</button></div></dialog>
 
 <dialog id="jobsDlg"><h2 style="margin-top:4px">Saved jobs</h2>
 <p class="hint">Jobs saved on this device.</p>
@@ -1805,14 +1831,15 @@ function runLayout(){
     if(swap){if(si.w)[si.w,si.h]=[si.h,si.w];if(so.w)[so.w,so.h]=[so.h,so.w]}
     if(last){const ok=last.d?(si.d&&Math.abs(last.d-si.d)<0.07):(si.w&&Math.abs(last.w-si.w)<0.07&&Math.abs(last.h-si.h)<0.07);
       if(!ok)msgs.push(`${pName(p,i)}: inlet ${shapeTxt(si)} does not match ${shapeTxt(last)} on the piece before it.`)}
-    out.push({g,xf});
+    const xfi=v=>{const r=vsub(v,W0.o),c=[vdot(r,W0.d),vdot(r,W0.l),vdot(r,W0.u)];let q=vadd(vadd(vmul(F.d,c[0]),vmul(F.l,c[1])),vmul(F.u,c[2]));if(roll)q=vrot(q,F.d,-roll);return vadd(q,F.o)};
+    out.push({g,xf,xfi});
     const O=g.ports.out;const nd=vnorm(xd(O.dir)),nu=vnorm(xd(O.up));W={o:xf(O.pos),d:nd,u:nu,l:vcross(nu,nd)};last=so;
   });
   return {out,side,msgs};
 }
 
 // ---------- 3D ----------
-let three=null,showTags=true,showAll=false,userMoved=false,forceFit=true,fitR=30,fitC=null;
+let three=null,showTags=true,showAll=store.view!=='piece',userMoved=false,forceFit=true,fitR=30,fitC=null;
 const V=v=>new THREE.Vector3(v[0],v[2],-v[1]);
 function initThree(){
   if(!window.THREE){$('loading').textContent='3D view could not load. Everything else still works.';return}
@@ -1826,7 +1853,7 @@ function initThree(){
   if(ctl){ctl.enableDamping=true;ctl.addEventListener('start',()=>{userMoved=true})}
   const grid=new THREE.GridHelper(240,20,0x8c9399,0xb9bec3);grid.position.y=-0.02;scene.add(grid);
   const group=new THREE.Group();scene.add(group);
-  three={ren,scene,cam,ctl,group,el,grid,tags:[]};
+  three={ren,scene,cam,ctl,group,el,grid,tags:[]};initPick();
   const size=()=>{const w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();if(!userMoved)setView('iso')};
   new ResizeObserver(size).observe(el);size();
   (function loop(){requestAnimationFrame(loop);ctl&&ctl.update();ren.render(scene,cam);placeTags()})();
@@ -1858,7 +1885,7 @@ function stockShape(s){const S=STOCK[s],a=S.a,b=S.b,t=S.t||.1,sh=new THREE.Shape
   const l=a*0.25;P([[-a/2,-b/2],[a/2,-b/2],[a/2,-b/2+t],[-a/2+t,-b/2+t],[-a/2+t,b/2-t],[-a/2+t+l,b/2-t],[-a/2+t+l,b/2-2*t],[-a/2+l+2*t,b/2-2*t],[-a/2+l+2*t,b/2],[-a/2,b/2]]);
   return sh; // strut: C with lips
 }
-function addPiece(g,geo,xf,hl){
+function addPiece(g,geo,xf,hl,pi){
   const M=mats(),mat=hl?M.sel:M.m;
   for(const s of geo.parts){
     const n=s.b.length,pos=[],lines=[],soft=[],m=s.closed?n:n-1,P=v=>V(xf(v));
@@ -1869,7 +1896,7 @@ function addPiece(g,geo,xf,hl){
       if(isEnd||(s.creases&&s.creases.has(i)&&!s.soft)||isSeam)lines.push(P(s.b[i]),P(s.t[i]));
       else if(s.creases&&s.creases.has(i))soft.push(P(s.b[i]),P(s.t[i]))}
     const gg=new THREE.BufferGeometry().setFromPoints(pos);gg.computeVertexNormals();
-    const me=new THREE.Mesh(gg,s.ghost?M.ghost:s.name==='tap collar'&&!hl?M.collar:mat);me.userData.ghost=!!s.ghost;g.add(me);
+    const me=new THREE.Mesh(gg,s.ghost?M.ghost:s.name==='tap collar'&&!hl?M.collar:mat);me.userData={ghost:!!s.ghost,pi,tap:s.name==='tap collar'?s.tap:null};g.add(me);
     if(!s.ghost)g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines),M.e));
     if(soft.length)g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(soft),M.soft));
   }
@@ -1879,7 +1906,7 @@ function addPiece(g,geo,xf,hl){
     pl.circles.forEach(([cx,cy,r])=>{const h=new THREE.Path();h.absarc(cx,cy,r,0,Math.PI*2,true);sh.holes.push(h)});
     const gg=new THREE.ShapeGeometry(sh,32),a=gg.attributes.position;
     for(let i=0;i<a.count;i++){const v=V(xf([a.getX(i),a.getY(i),0.05]));a.setXYZ(i,v.x,v.y,v.z)}
-    gg.computeVertexNormals();g.add(new THREE.Mesh(gg,mat));g.add(new THREE.LineSegments(new THREE.EdgesGeometry(gg),M.e));
+    gg.computeVertexNormals();const me=new THREE.Mesh(gg,mat);me.userData={pi,plate:1};g.add(me);g.add(new THREE.LineSegments(new THREE.EdgesGeometry(gg),M.e));
   }
   for(const m of geo.members){
     const a=V(xf(m.a)),b=V(xf(m.b)),L=a.distanceTo(b);if(L<1e-4)continue;
@@ -1889,23 +1916,23 @@ function addPiece(g,geo,xf,hl){
     let shape;if(m.cut==='plate'){shape=new THREE.Shape();const h=FOOT.size/2;shape.moveTo(-h,-h);shape.lineTo(h,-h);shape.lineTo(h,h);shape.lineTo(-h,h);shape.closePath()}else shape=stockShape(m.s);
     const gg=new THREE.ExtrudeGeometry(shape,{depth:L,bevelEnabled:false,curveSegments:10});
     gg.applyMatrix4(new THREE.Matrix4().makeBasis(x,y,z).setPosition(a));
-    g.add(new THREE.Mesh(gg,hl?M.steelSel:M.steel));g.add(new THREE.LineSegments(new THREE.EdgesGeometry(gg,25),M.e));
+    {const me=new THREE.Mesh(gg,hl?M.steelSel:M.steel);me.userData={pi};g.add(me)}g.add(new THREE.LineSegments(new THREE.EdgesGeometry(gg,25),M.e));
   }
 }
 function clearGroup(){const g=three.group;while(g.children.length){const o=g.children.pop();o.geometry&&o.geometry.dispose()}
   three.tags.forEach(t=>t.el.remove());three.tags=[]}
 function tag(txt,v,key){const d=document.createElement('div');d.className='tag';d.textContent=txt;three.el.appendChild(d);three.tags.push({el:d,v,key})}
-let runMsgs=[];
+let runMsgs=[],pickInv={};
 function build(runOnly){
-  if(!three)return;clearGroup();runMsgs=[];
+  if(!three)return;clearGroup();runMsgs=[];pickInv={};
   if(showAll){const {out,side,msgs}=runLayout();runMsgs=msgs;const box={mn:[1e9,1e9,1e9],mx:[-1e9,-1e9,-1e9]};let any=false;
-    out.forEach((r,i)=>{if(!r||!r.xf)return;addPiece(three.group,r.g,r.xf,i===job.sel);any=true;
+    out.forEach((r,i)=>{if(!r||!r.xf)return;addPiece(three.group,r.g,r.xf,i===job.sel,i);pickInv[i]=r.xfi;any=true;
       const b=geomBox(r.g,r.xf);for(let k=0;k<3;k++){box.mn[k]=Math.min(box.mn[k],b.mn[k]);box.mx[k]=Math.max(box.mx[k],b.mx[k])}
       const c=b.mn.map((v,k)=>(v+b.mx[k])/2);tag(`${i+1}`+(job.pieces[i].qty>1?` ×${job.pieces[i].qty}`:''),V([c[0],c[1],b.mx[2]+2]),1)});
     let x=any?box.mn[0]:0;const y=any?box.mn[1]-12:0,z0=any?box.mn[2]:0;
     if(!runOnly)side.forEach(i=>{const g=out[i].g,b=geomBox(g),w=b.mx[0]-b.mn[0];const off=[x-b.mn[0],y-b.mx[1],z0-b.mn[2]];
-      addPiece(three.group,g,v=>vadd(v,off),i===job.sel);tag(`${i+1}`+(job.pieces[i].qty>1?` ×${job.pieces[i].qty}`:''),V([x+w/2,y-(b.mx[1]-b.mn[1])-3,z0]),1);x+=w+8});
-  }else{const {q,bad}=readPiece(cur());if(bad.length)return;const g=pieceGeom(q),xf=v=>vadd(v,g.off);addPiece(three.group,g,xf,false);
+      addPiece(three.group,g,v=>vadd(v,off),i===job.sel,i);pickInv[i]=v=>vsub(v,off);tag(`${i+1}`+(job.pieces[i].qty>1?` ×${job.pieces[i].qty}`:''),V([x+w/2,y-(b.mx[1]-b.mn[1])-3,z0]),1);x+=w+8});
+  }else{const {q,bad}=readPiece(cur());if(bad.length)return;const g=pieceGeom(q),xf=v=>vadd(v,g.off);addPiece(three.group,g,xf,false,job.sel);pickInv[job.sel]=v=>vsub(v,g.off);
     g.tags.forEach(([t,v])=>tag(t,V(xf(v))))}
 }
 function placeTags(){
@@ -1940,6 +1967,82 @@ function sheetSvg(q){
   d+=`<text x="${s(W/2)}" y="${s(H+pad*.6)}" font-size="${s(fs*1.1)}" text-anchor="middle">${esc(fr(W))}</text><text x="${s(-pad*.5)}" y="${s(H/2)}" font-size="${s(fs*1.1)}" text-anchor="middle" transform="rotate(-90 ${s(-pad*.5)} ${s(H/2)})">${esc(fr(H))}</text>`;
   return `<svg viewBox="${s(-pad)} ${s(-pad*.4)} ${s(W+pad*1.4)} ${s(H+pad*1.2)}" style="width:100%;height:auto;background:#fff;border-radius:8px" role="img" aria-label="Flat sheet drawing">${d}</svg>`;
 }
+
+
+// ---------- touch the model: pick parts, add holes ----------
+let holeMode=false,pop=null; // pop: {pi,kind:'tap'|'cut',i}
+const toModel=v=>[v.x,-v.z,v.y];
+function initPick(){
+  const el=three.ren.domElement,rc=new THREE.Raycaster(),m=new THREE.Vector2();let down=null;
+  el.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
+  el.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>8){down=null;return}down=null;
+    const b=el.getBoundingClientRect();m.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);
+    rc.setFromCamera(m,three.cam);const hit=rc.intersectObjects(three.group.children.filter(o=>o.isMesh&&!o.userData.ghost&&o.userData.pi!=null))[0];
+    onPick(hit)});
+}
+function onPick(hit){
+  if(!hit){if(holeMode)say('Tap right on the duct, pipe or sheet.');else closePop();return}
+  const u=hit.object.userData,pi=u.pi,inv=pickInv[pi];if(pi==null||!job.pieces[pi])return;
+  const pt=inv?inv(toModel(hit.point)):null;
+  if(holeMode&&pt){addHoleAt(pi,pt);return}
+  if(u.tap!=null){if(job.sel!==pi)selectKeep(pi);openPop(pi,'tap',u.tap);return}
+  const p=job.pieces[pi];
+  if(p.type==='plate'&&pt){const i=(p.cuts||[]).findIndex(c=>Math.hypot(c.x-pt[0],c.y-pt[1])<=Math.max(c.d||0,c.w||0,c.h||0)/2+0.75);if(i>=0){if(job.sel!==pi)selectKeep(pi);openPop(pi,'cut',i);return}}
+  closePop();if(job.sel!==pi)selectKeep(pi);
+}
+function selectKeep(i){job.sel=i;renderEditor();update()}
+let sayT=0;function say(t){const h=$('hint');h.textContent=t;h.classList.add('on');clearTimeout(sayT);sayT=setTimeout(()=>{h.classList.remove('on');h.textContent=holeMode?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it'},3500)}
+function setHoleMode(on){holeMode=on;$('holeBtn').setAttribute('aria-pressed',on);$('view').classList.toggle('holing',on);
+  $('hint').textContent=on?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it';if(on)closePop()}
+const HOLE_TYPES=['rect','trans','pipe','plate'];
+function addHoleAt(pi,pt){
+  const p=job.pieces[pi];
+  if(!HOLE_TYPES.includes(p.type)){say('Holes go on straight duct, transitions, round pipe and flat sheets. Pick one of those.');return}
+  const {q,bad}=readPiece(p);if(bad.length){say('Fix that piece\'s sizes first.');return}
+  pushUndo();
+  if(p.type==='plate'){const c=newCut(q);c.x=Math.round(pt[0]*16)/16;c.y=Math.round(pt[1]*16)/16;p.cuts.push(c);finishHole(pi,'cut',p.cuts.length-1);return}
+  const t=newTap();t.at=Math.round(Math.max(0,Math.min(q.L,pt[0]))*16)/16;
+  if(p.type==='pipe'){const R=q.D/2;let th=Math.atan2(pt[2],pt[1])/D2R;if(th<0)th+=360;
+    const near=Object.entries(FACE_ANG).map(([f,a])=>[f,a,Math.abs(((th-a+540)%360)-180)]).sort((x,y)=>x[2]-y[2])[0];
+    t.face=near[0];t.off=Math.round(R*Math.sin((near[1]-th)*D2R)*16)/16;t.d=Math.max(3,Math.min(6,Math.floor(q.D*0.6)));
+  }else{const g=T[p.type].geom(q),b=g.parts[0].b,tt=g.parts[0].t,s=Math.max(0,Math.min(1,pt[0]/q.L));let best=null;
+    for(const [f,fi] of Object.entries(FACE_IX)){const P1=lerp(b[fi],tt[fi],s),P2=lerp(b[(fi+1)%4],tt[(fi+1)%4],s),mid=lerp(P1,P2,.5),ac=vnorm(vsub(P2,P1));
+      const n=vnorm(vcross(vsub(lerp(tt[fi],tt[(fi+1)%4],.5),lerp(b[fi],b[(fi+1)%4],.5)),ac)),dd=Math.abs(vdot(vsub(pt,mid),n));
+      if(!best||dd<best.dd)best={f,dd,off:vdot(vsub(mid,pt),ac),w:dist(P1,P2)}}
+    t.face=best.f;t.off=Math.round(best.off*16)/16;t.d=Math.max(3,Math.min(6,Math.floor(best.w-2)));t.w=Math.max(4,Math.min(10,Math.floor(best.w-2)));t.h=Math.max(3,Math.min(6,Math.floor(best.w/2)))}
+  p.taps.push(t);finishHole(pi,'tap',p.taps.length-1);
+}
+function finishHole(pi,kind,i){setHoleMode(false);job.sel=pi;renderEditor();update();openPop(pi,kind,i);say('Hole added. Set its size, or drag it with the numbers.')}
+function openPop(pi,kind,i){pop={pi,kind,i};renderPop()}
+function closePop(){pop=null;$('pop').hidden=true}
+function renderPop(){
+  if(!pop)return;const p=job.pieces[pop.pi],x=pop.kind==='tap'?(p.taps||[])[pop.i]:(p.cuts||[])[pop.i];if(!x){closePop();return}
+  const a=k=>`data-pk="${k}"`,rd=p.type==='pipe';let h;
+  if(pop.kind==='tap'){h=`<div class="sh"><b>Tap ${pop.i+1} · ${esc(FACES_R.find(f=>f[0]===x.face)[1])}</b><button id="popX">Done</button></div><div class="shf">`+
+    (rd?'':`<div style="grid-column:1/-1"><label for="pp_shape">Shape</label><select id="pp_shape" ${a('shape')}>${opts([['round','Round'],['rect','Rectangular']],x.shape)}</select></div>`)+
+    (x.shape==='round'||rd?inp('pp_d',a('d'),'Diameter',x.d):inp('pp_w',a('w'),'Along the run',x.w)+inp('pp_h',a('h'),'Across',x.h))+
+    inp('pp_col',a('col'),'Collar',x.col)+(x.shape==='round'||rd?'<div></div>':'')+inp('pp_at',a('at'),'Center from inlet',x.at)+inp('pp_off',a('off'),'Off center',x.off,'text')+'</div>'}
+  else{h=`<div class="sh"><b>Cutout ${pop.i+1}</b><button id="popX">Done</button></div><div class="shf"><div style="grid-column:1/-1"><label for="pp_shape">Shape</label><select id="pp_shape" ${a('shape')}>${opts(CUT_SHAPES,x.shape)}</select></div>`+
+    (x.shape==='round'?inp('pp_d',a('d'),'Diameter',x.d)+'<div></div>':inp('pp_w',a('w'),x.shape==='slot'?'Slot length':'Width',x.w)+inp('pp_h',a('h'),x.shape==='slot'?'Slot width':'Height',x.h))+
+    inp('pp_x',a('x'),'From left edge',x.x)+inp('pp_y',a('y'),'Up from bottom',x.y)+'</div>'}
+  $('pop').innerHTML=h+`<div class="btns"><button id="popDel">Delete hole</button></div>`;$('pop').hidden=false;
+}
+function popInput(e){const k=e.target.dataset.pk;if(!k||!pop)return;const p=job.pieces[pop.pi],x=pop.kind==='tap'?p.taps[pop.i]:p.cuts[pop.i];
+  if(k==='shape'){x.shape=e.target.value;renderPop()}else x[k]=parse(e.target.value);
+  if(pop.kind==='tap')renderTaps();else renderCuts();update()}
+// undo: a short history of the job
+const undoStack=[];
+function pushUndo(){undoStack.push(JSON.stringify(job));if(undoStack.length>40)undoStack.shift();$('undoBtn').disabled=false}
+function undo(){const s=undoStack.pop();if(!s)return;try{const j=cleanJob(JSON.parse(s)),o=JSON.parse(s);j.id=o.id;j.sel=Math.min(o.sel||0,j.pieces.length-1);closePop();loadJob(j);say('Undone.')}catch(e){}$('undoBtn').disabled=!undoStack.length}
+// add-part picker
+const BLURB={rect:'Rectangular duct, W × H × length',trans:'Rectangle to rectangle, with offsets',elbow:'Rectangular radius elbow, any angle',s2r:'Rectangle to round',pipe:'Round pipe',relbow:'Gored round elbow',reducer:'Round to smaller round',union:'Couplings, draw bands, flex, TDC and S and drive joints',
+  plate:'Flat sheet, place round, square and slot cutouts',custom:'Flashing, caps, Z-bars from legs and bends',stand:'Legs, top frame, bracing, foot plates',bracket:'Wall arms with braces, shelf rails',mount:'Rails and cross members, legs optional',hanger:'Trapeze or strap, rod size and spacing',member:'One piece of angle, tube, channel, strut, bar or rod'};
+function openAdd(){
+  $('addGrid').innerHTML=GROUPS.map(g=>`<h3>${esc(g)}</h3><div class="tgrid">${TYPES.filter(k=>T[k].grp===g).map(k=>`<button data-add="${k}"><b>${esc(T[k].name)}</b><small>${esc(BLURB[k]||'')}</small></button>`).join('')}</div>`).join('');
+  $('addDlg').showModal()}
+function addPart(type){pushUndo();const p=newPiece(type,cur());job.pieces.splice(job.sel+1,0,p);$('addDlg').close();select(job.sel+1);
+  say(RUN_TYPES.includes(type)?`Added ${T[type].name}, joined to the end of the piece before it.`:`Added ${T[type].name}.`)}
+function removePart(){if(job.pieces.length<2){say('A job needs at least one part.');return}pushUndo();const n=pName(cur(),job.sel);job.pieces.splice(job.sel,1);closePop();select(Math.max(0,job.sel-1));say(`Removed ${n}. Tap Undo to bring it back.`)}
 
 // ---------- editor UI ----------
 function opts(list,v){return list.map(([k,l])=>`<option value="${esc(k)}"${String(k)===String(v)?' selected':''}>${esc(l)}</option>`).join('')}
@@ -2008,13 +2111,13 @@ function update(){
   document.querySelectorAll('#ed [data-k]').forEach(i=>i.style.borderColor=bad.includes(i.dataset.k)?'var(--warn)':'');
   document.querySelectorAll('#tapList fieldset').forEach((f,i)=>f.style.borderColor=bad.includes('tap'+i)?'var(--warn)':'');
   document.querySelectorAll('#cutList fieldset').forEach((f,i)=>f.style.borderColor=bad.includes('cut'+i)?'var(--warn)':'');
-  save();renderList();refreshAuto();build();
+  save();renderList();refreshAuto();build();if(pop&&!$('pop').contains(document.activeElement))renderPop();
   let w=bad.length?['Fix the boxes outlined in red.']:T[p.type].geom(readPiece(p).q).warn;
   if(showAll)w=w.concat(runMsgs);
   $('pwarn').innerHTML=w.map(x=>`<p class="warn">${esc(x)}</p>`).join('');
   if(forceFit||!userMoved)setView(p.type==='plate'&&!showAll?'top':'iso');forceFit=false;
 }
-function select(i){job.sel=i;forceFit=true;renderEditor();update()}
+function select(i){job.sel=i;forceFit=!showAll;renderEditor();update()}
 
 // ---------- print sheet ----------
 const endName=p=>{const d=T[p.type];return d.ends?ENDS[d.ends].find(e=>e[0]===p.ends)?.[1]:''};
@@ -2253,17 +2356,22 @@ function initShop(){
 
 // ---------- wiring ----------
 function init(){
-  $('addType').innerHTML=typeOpts();
   fillJob();renderEditor();
   if(!job.name&&job.pieces.length===1)$('jobDet').open=true;
   JOBF.forEach(([id,k])=>$(id).addEventListener('input',()=>{job[k]=$(id).value;save();renderList()}));
   $('jGauge').addEventListener('change',()=>{job.gauge=$('jGauge').value;save();refreshAuto()});
   $('plist').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)select(+b.dataset.i)});
-  $('addBtn').addEventListener('click',()=>{const p=newPiece($('addType').value,cur());job.pieces.splice(job.sel+1,0,p);select(job.sel+1)});
-  $('dupBtn').addEventListener('click',()=>{const c=JSON.parse(JSON.stringify(cur()));c.id=uid();c.label=c.label?c.label+' (copy)':'';job.pieces.splice(job.sel+1,0,c);select(job.sel+1)});
-  $('delBtn').addEventListener('click',()=>{if(job.pieces.length<2)return;job.pieces.splice(job.sel,1);select(Math.max(0,job.sel-1))});
-  $('upBtn').addEventListener('click',()=>{const i=job.sel;if(i<1)return;[job.pieces[i-1],job.pieces[i]]=[job.pieces[i],job.pieces[i-1]];select(i-1)});
-  $('dnBtn').addEventListener('click',()=>{const i=job.sel;if(i>=job.pieces.length-1)return;[job.pieces[i+1],job.pieces[i]]=[job.pieces[i],job.pieces[i+1]];select(i+1)});
+  $('addBtn').addEventListener('click',openAdd);$('addBtn2').addEventListener('click',openAdd);
+  $('addGrid').addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(b)addPart(b.dataset.add)});
+  $('addClose').addEventListener('click',()=>$('addDlg').close());
+  $('rmBtn').addEventListener('click',removePart);$('undoBtn').addEventListener('click',undo);
+  $('holeBtn').addEventListener('click',()=>setHoleMode(!holeMode));
+  $('pop').addEventListener('input',popInput);
+  $('pop').addEventListener('click',e=>{if(e.target.id==='popX')closePop();if(e.target.id==='popDel'&&pop){pushUndo();const p=job.pieces[pop.pi];(pop.kind==='tap'?p.taps:p.cuts).splice(pop.i,1);closePop();renderEditor();update()}});
+  $('dupBtn').addEventListener('click',()=>{pushUndo();const c=JSON.parse(JSON.stringify(cur()));c.id=uid();c.label=c.label?c.label+' (copy)':'';job.pieces.splice(job.sel+1,0,c);select(job.sel+1)});
+  $('delBtn').addEventListener('click',removePart);
+  $('upBtn').addEventListener('click',()=>{const i=job.sel;if(i<1)return;pushUndo();[job.pieces[i-1],job.pieces[i]]=[job.pieces[i],job.pieces[i-1]];select(i-1)});
+  $('dnBtn').addEventListener('click',()=>{const i=job.sel;if(i>=job.pieces.length-1)return;pushUndo();[job.pieces[i+1],job.pieces[i]]=[job.pieces[i],job.pieces[i+1]];select(i+1)});
   $('pLabel').addEventListener('input',()=>{cur().label=$('pLabel').value;save();renderList()});
   $('pNote').addEventListener('input',()=>{cur().note=$('pNote').value;save()});
   $('pQty').addEventListener('input',()=>{const v=Math.round(parse($('pQty').value));if(v>0){cur().qty=v;save();renderList()}});
@@ -2286,21 +2394,22 @@ function init(){
   $('tapAdd').addEventListener('click',()=>{const p=cur(),t=newTap(),{q}=readPiece(p);t.at=Math.round((q.L||24)/2);if(p.type==='pipe')t.d=Math.min(6,Math.max(3,Math.floor((q.D||8)*0.6)));p.taps.push(t);renderTaps();update()});
   $('tapList').addEventListener('input',e=>{const i=e.target.dataset.tap,k=e.target.dataset.tk;if(i==null)return;const t=cur().taps[+i];
     if(k==='face'||k==='shape'){t[k]=e.target.value;if(k==='shape')renderTaps()}else t[k]=parse(e.target.value);update()});
-  $('tapList').addEventListener('click',e=>{const b=e.target.closest('[data-tapdel]');if(b){cur().taps.splice(+b.dataset.tapdel,1);renderTaps();update()}});
+  $('tapList').addEventListener('click',e=>{const b=e.target.closest('[data-tapdel]');if(b){pushUndo();closePop();cur().taps.splice(+b.dataset.tapdel,1);renderTaps();update()}});
   $('cutAdd').addEventListener('click',()=>{const p=cur();p.cuts.push(newCut(readPiece(p).q));renderCuts();update()});
   $('cutList').addEventListener('input',e=>{const i=e.target.dataset.cut,k=e.target.dataset.ck;if(i==null)return;const c=cur().cuts[+i];
     if(k==='shape'){c.shape=e.target.value;renderCuts()}else c[k]=parse(e.target.value);update()});
   $('cutList').addEventListener('click',e=>{const p=cur(),b=e.target.closest('button');if(!b)return;
-    if(b.dataset.cutdel!=null)p.cuts.splice(+b.dataset.cutdel,1);
+    if(b.dataset.cutdel!=null){pushUndo();closePop();p.cuts.splice(+b.dataset.cutdel,1)}
     else if(b.dataset.cutdup!=null){const c=Object.assign({},p.cuts[+b.dataset.cutdup]);c.x+=Math.max(c.d||0,c.w||0)+1;p.cuts.splice(+b.dataset.cutdup+1,0,c)}
     else if(b.dataset.cutc!=null){const c=p.cuts[+b.dataset.cutc],{q}=readPiece(p);c.x=q.W/2;c.y=q.H/2}else return;
     renderCuts();update()});
   document.querySelectorAll('[data-v]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.v)));
   $('zin').addEventListener('click',()=>zoom(0.8));$('zout').addEventListener('click',()=>zoom(1.25));
   $('tagBtn').addEventListener('click',e=>{showTags=!showTags;e.currentTarget.setAttribute('aria-pressed',showTags)});
-  $('allBtn').addEventListener('click',e=>{showAll=!showAll;e.currentTarget.setAttribute('aria-pressed',showAll);forceFit=true;update()});
+  $('allBtn').setAttribute('aria-pressed',showAll);
+  $('allBtn').addEventListener('click',e=>{showAll=!showAll;store.view=showAll?'run':'piece';e.currentTarget.setAttribute('aria-pressed',showAll);closePop();forceFit=true;update()});
   // jobs
-  $('jNew').addEventListener('click',()=>{loadJob(newJob());$('jobDet').open=true});
+  $('jNew').addEventListener('click',()=>{pushUndo();loadJob(newJob());$('jobDet').open=true});
   $('jSave').addEventListener('click',()=>{const i=store.jobs.findIndex(j=>j.job.id===job.id),e={saved:Date.now(),job:JSON.parse(JSON.stringify(job))};if(i>=0)store.jobs[i]=e;else store.jobs.unshift(e);save();$('jSave').textContent='Saved';setTimeout(()=>$('jSave').textContent='Save job',1500)});
   $('jOpen').addEventListener('click',()=>{jobsList();$('jobsDlg').showModal()});
   $('jobsClose').addEventListener('click',()=>$('jobsDlg').close());

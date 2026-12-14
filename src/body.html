@@ -17,7 +17,7 @@
 
   <label>Pieces <span class="hint" style="font-weight:400">(duct joins in this order)</span></label>
   <ul class="plist" id="plist"></ul>
-  <div class="addrow"><select id="addType" aria-label="Piece type to add"></select><button class="pri" id="addBtn">Add</button></div><p class="hint" style="margin-top:4px">New duct pieces start at the size of the piece before them.</p>
+  <button class="pri" id="addBtn" style="width:100%;margin-top:8px">+ Add a part</button><p class="hint" style="margin-top:4px">New duct pieces start at the size of the piece before them.</p>
 
   <fieldset id="ed"><legend id="edT">Piece</legend>
     <div class="row"><div><label for="pLabel">Label</label><input id="pLabel" placeholder="e.g. Supply drop, Rack 1"></div>
@@ -43,8 +43,10 @@
 
 <section class="view">
   <div id="view"><div id="loading">Loading 3D view…</div>
-    <div class="vbar"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button data-v="iso" aria-label="Reset view">Reset</button><button data-v="top">Top</button><button data-v="side">Side</button><button id="tagBtn" aria-pressed="true">Labels</button><button id="allBtn" aria-pressed="false">Whole run</button></div>
-    <div id="hint" class="tapHint">Drag to spin · pinch to zoom</div>
+    <div class="vbar"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button data-v="iso" aria-label="Reset view">Reset</button><button data-v="top">Top</button><button data-v="side">Side</button><button id="tagBtn" aria-pressed="true">Labels</button><button id="allBtn" aria-pressed="true">Assembly</button></div>
+    <div class="abar"><button id="addBtn2" class="pri">+ Part</button><button id="holeBtn" aria-pressed="false">Add hole</button><button id="rmBtn">Remove</button><button id="undoBtn" disabled>Undo</button></div>
+    <div id="hint" class="tapHint">Drag to spin · pinch to zoom · tap a part to pick it</div>
+    <div id="pop" hidden></div>
   </div>
 </section>
 </main>
@@ -114,8 +116,9 @@
   <h3>Build the job</h3>
   <ol>
     <li>Open <b>Job</b> at the top and fill in the job name, customer, site and your name.</li>
-    <li>Pick a piece type under <b>Pieces</b> and tap <b>Add</b>. Add as many as the job needs.</li>
+    <li>Tap <b>+ Part</b> and pick what you need. It joins onto the part you have picked. Tap any part in the 3D view to pick it; <b>Remove</b> takes it out and <b>Undo</b> brings it back.</li>
     <li>Type the sizes. The 3D view updates as you type. Drag to spin it, pinch to zoom.</li>
+    <li>Need a hole? Tap <b>Add hole</b>, then tap the spot on the duct, pipe or sheet. Set its size in the box that pops up. Tap an existing hole to change or delete it.</li>
     <li>Set the quantity, gauge and ends. Put anything special in <b>Notes for the shop</b>.</li>
   </ol>
   <h3>What you can build</h3>
@@ -152,6 +155,11 @@
 </section>
 
 <footer class="copy">© 2026 TDS Fabrication LLC, all rights reserved · Field Prep <!--#SHOP-->Shop<!--#END--><!--#APP-->app<!--#END-->, @@DATE@@</footer>
+
+<dialog id="addDlg"><h2 style="margin-top:4px">Add a part</h2>
+<p class="hint">It goes after the part you have picked. Duct parts join to its end and start at its size.</p>
+<div id="addGrid"></div>
+<div class="btns"><button id="addClose">Close</button></div></dialog>
 
 <dialog id="jobsDlg"><h2 style="margin-top:4px">Saved jobs</h2>
 <p class="hint">Jobs saved on this device.</p>
