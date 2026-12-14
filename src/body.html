@@ -27,6 +27,7 @@
     <div id="profEd" hidden></div>
     <div id="cutBox" hidden><div id="cutList"></div><button id="cutAdd" class="pri" style="margin-top:8px">Add cutout</button></div>
     <div id="tapBox" hidden><label>Taps and holes</label><div id="tapList"></div><button id="tapAdd" style="margin-top:4px">Add tap</button></div>
+    <div id="placeBox" hidden></div>
     <div id="gaugeBox"><label for="pGauge">Gauge</label><select id="pGauge"></select></div>
     <details class="more" id="advBox"><summary>More options</summary>
       <div id="advFields"></div>
@@ -44,7 +45,7 @@
 <section class="view">
   <div id="view"><div id="loading">Loading 3D view…</div>
     <div class="vbar"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button data-v="iso" aria-label="Reset view">Reset</button><button data-v="top">Top</button><button data-v="side">Side</button><button id="tagBtn" aria-pressed="true">Labels</button><button id="allBtn" aria-pressed="true">Assembly</button></div>
-    <div class="abar"><button id="addBtn2" class="pri">+ Part</button><button id="holeBtn" aria-pressed="false">Add hole</button><button id="rmBtn">Remove</button><button id="undoBtn" disabled>Undo</button></div>
+    <div class="abar"><button id="addBtn2" class="pri">+ Part</button><button id="holeBtn" aria-pressed="false">Add hole</button><button id="moveBtn" aria-pressed="false">Move</button><button id="rmBtn">Remove</button><button id="undoBtn" disabled>Undo</button></div>
     <div id="hint" class="tapHint">Drag to spin · pinch to zoom · tap a part to pick it</div>
     <div id="pop" hidden></div>
   </div>
@@ -118,7 +119,8 @@
     <li>Open <b>Job</b> at the top and fill in the job name, customer, site and your name.</li>
     <li>Tap <b>+ Part</b> and pick what you need. It joins onto the part you have picked. Tap any part in the 3D view to pick it; <b>Remove</b> takes it out and <b>Undo</b> brings it back.</li>
     <li>Type the sizes. The 3D view updates as you type. Drag to spin it, pinch to zoom.</li>
-    <li>Need a hole? Tap <b>Add hole</b>, then tap the spot on the duct, pipe or sheet. Set its size in the box that pops up. Tap an existing hole to change or delete it.</li>
+    <li>Need a hole? Tap <b>Add hole</b>, then tap the spot on the duct, pipe or sheet. Set its size in the box that pops up. Tap an existing hole to change or delete it. Pick <b>Through both walls</b> if it goes all the way through.</li>
+    <li>Build the whole assembly: pick a hanger, stand, rail or sheet and tap <b>Move</b>, then tap where it goes. A hanger snaps around the duct you tap and takes its size. Tap the bottom of a duct to put a rail under it. Turn it or nudge it with the numbers under <b>Place in the assembly</b>.</li>
     <li>Set the quantity, gauge and ends. Put anything special in <b>Notes for the shop</b>.</li>
   </ol>
   <h3>What you can build</h3>

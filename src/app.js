@@ -90,9 +90,13 @@ function slot(cx,cy,L,w){const r=w/2,s=Math.max(0,L/2-r),pts=[];
 const FACES_R=[['top','Top'],['left','Left side'],['bottom','Bottom'],['right','Right side']];
 const FACE_IX={top:0,right:1,bottom:2,left:3};   // rect face between corner i and i+1
 const FACE_ANG={top:90,left:0,bottom:270,right:180};
-function newTap(){return {face:'top',shape:'round',d:6,w:10,h:6,at:12,off:0,col:2}}
+function newTap(){return {face:'top',shape:'round',d:6,w:10,h:6,at:12,off:0,col:2,thru:0}}
+const OPP={top:'bottom',bottom:'top',left:'right',right:'left'};
+// a through tap also cuts the opposite wall, lined up, with no collar
+const tapList=p=>(p.taps||[]).flatMap((t,i)=>t.thru?[[t,i,0],[Object.assign({},t,{face:OPP[t.face],off:-t.off,col:0}),i,1]]:[[t,i,0]]);
+const THRU=[['0','One wall'],['1','Through both walls']];
 function rectTaps(p,b,t,L,out){
-  (p.taps||[]).forEach((tp,ti)=>{
+  tapList(p).forEach(([tp,ti,far])=>{
     const f=FACE_IX[tp.face]??0,s=Math.max(0,Math.min(1,tp.at/L)),f2=(f+1)%4;
     const P1=lerp(b[f],t[f],s),P2=lerp(b[f2],t[f2],s),ac=vnorm(vsub(P2,P1));
     const mid=lp=>lp.reduce((a,v)=>vadd(a,vmul(v,.25)),[0,0,0]),axis=lerp(mid(b),mid(t),s);
@@ -102,10 +106,11 @@ function rectTaps(p,b,t,L,out){
     const rd=tp.shape==='round';
     const pts=rd?Array.from({length:32},(_,i)=>{const a=2*Math.PI*i/32;return vadd(c,vadd(vmul(al,tp.d/2*Math.cos(a)),vmul(ac,tp.d/2*Math.sin(a))))})
       :[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>vadd(c,vadd(vmul(al,u*tp.w/2),vmul(ac,v*tp.h/2))));
-    const top=pts.map(q=>vadd(q,vmul(n,tp.col)));
-    out.parts.push({name:'tap collar',tap:ti,b:pts,t:top,closed:true,seams:[0],roll:rd,creases:rd?null:new Set([0,1,2,3]),allow:{b:'flange',t:'end'}});
+    const top=pts.map(q=>vadd(q,vmul(n,Math.max(tp.col,.01))));
+    out.parts.push({name:'tap collar',tap:ti,b:pts,t:top,closed:true,seams:[0],roll:rd,noFlat:tp.col<=0,creases:rd?null:new Set([0,1,2,3]),allow:{b:'flange',t:'end'}});
     out.holes.push({face:f,pts,ti});
     const half=rd?tp.d/2:tp.h/2,along=rd?tp.d/2:tp.w/2;
+    if(far){out.tags.push([`Tap ${ti+1} (through)`,vadd(c,vmul(n,1.5))]);return}
     if(Math.abs(tp.off)+half>dist(P1,P2)/2-0.5)out.warn.push(`Tap ${ti+1} is too close to the corner or off the face.`);
     if(tp.at-along<1||tp.at+along>L-1)out.warn.push(`Tap ${ti+1} runs within 1 in of an end.`);
     out.tags.push([`Tap ${ti+1}: ${rd?fr(tp.d)+' rd':fr(tp.w)+' × '+fr(tp.h)}`,vadd(c,vmul(n,tp.col+1.5))]);
@@ -113,15 +118,16 @@ function rectTaps(p,b,t,L,out){
 }
 function roundTaps(p,D,L,out){
   const R=D/2;
-  (p.taps||[]).forEach((tp,ti)=>{
+  tapList(p).forEach(([tp,ti,far])=>{
     const phi=(FACE_ANG[tp.face]??90)*D2R,r=tp.d/2,pts=[],top=[],idx=[];
     const n=[0,Math.cos(phi),Math.sin(phi)],lat=[0,-Math.sin(phi),Math.cos(phi)];
-    if(r>=R*0.95){out.warn.push(`Tap ${ti+1} is too big for this pipe. Use a tee or a reducer.`);return}
+    if(r>=R*0.95){if(far)return;out.warn.push(`Tap ${ti+1} is too big for this pipe. Use a tee or a reducer.`);return}
     for(let i=0;i<32;i++){const a=2*Math.PI*i/32,u=r*Math.cos(a),v=r*Math.sin(a)+tp.off,th=phi-Math.asin(Math.max(-1,Math.min(1,v/R)));
-      pts.push([tp.at+u,R*Math.cos(th),R*Math.sin(th)]);top.push(vadd(vadd([tp.at+u,0,0],vmul(n,R+tp.col)),vmul(lat,v)));
+      pts.push([tp.at+u,R*Math.cos(th),R*Math.sin(th)]);top.push(vadd(vadd([tp.at+u,0,0],vmul(n,R+Math.max(tp.col,.01))),vmul(lat,v)));
       let deg=(th/D2R-RSEAM)%360;if(deg<0)deg+=360;idx.push([deg/360*RN,tp.at+u])}
-    out.parts.push({name:'tap collar',tap:ti,b:pts,t:top,closed:true,seams:[0],roll:1,allow:{b:'flange',t:'end'}});
+    out.parts.push({name:'tap collar',tap:ti,b:pts,t:top,closed:true,seams:[0],roll:1,noFlat:tp.col<=0,allow:{b:'flange',t:'end'}});
     out.holes.push({round:1,idx,ti});
+    if(far){out.tags.push([`Tap ${ti+1} (through)`,vadd([tp.at,0,0],vmul(n,R+1.5))]);return}
     if(tp.at-r<1||tp.at+r>L-1)out.warn.push(`Tap ${ti+1} runs within 1 in of an end.`);
     out.tags.push([`Tap ${ti+1}: ${fr(tp.d)} rd`,vadd([tp.at,0,0],vmul(n,R+tp.col+1.5))]);
   });
@@ -379,9 +385,11 @@ function cleanPiece(x){
   if(d.split&&d.split.some(s=>s[0]===+x.split))p.split=+x.split;
   if(d.turn&&TURNS.some(t=>t[0]===x.turn))p.turn=x.turn;
   if(d.taps&&Array.isArray(x.taps))p.taps=x.taps.slice(0,20).map(t=>{const n=newTap();for(const k of ['d','w','h','at','off','col'])if(t&&isFinite(+t[k]))n[k]=+t[k];
-    if(t&&FACES_R.some(f=>f[0]===t.face))n.face=t.face;if(t&&['round','rect'].includes(t.shape))n.shape=t.shape;return n});
+    if(t&&FACES_R.some(f=>f[0]===t.face))n.face=t.face;n.thru=t&&+t.thru?1:0;if(t&&['round','rect'].includes(t.shape))n.shape=t.shape;return n});
   if(d.cuts&&Array.isArray(x.cuts))p.cuts=x.cuts.slice(0,60).map(c=>{const n=newCut();for(const k of ['d','w','h','x','y'])if(c&&isFinite(+c[k]))n[k]=+c[k];
     if(c&&CUT_SHAPES.some(s=>s[0]===c.shape))n.shape=c.shape;return n});
+  if(x.at&&['x','y','z'].every(k=>isFinite(+x.at[k]))){p.at={x:+x.at.x,y:+x.at.y,z:+x.at.z,r:+x.at.r||0,top:x.at.top?1:0};
+    const v3=a=>Array.isArray(a)&&a.length===3&&a.every(n=>isFinite(+n))&&Math.hypot(...a)>0.1?vnorm(a.map(Number)):null;if(v3(x.at.d)&&v3(x.at.u)){p.at.d=v3(x.at.d);p.at.u=v3(x.at.u)}}
   if(x.type==='custom'&&Array.isArray(x.legs))p.legs=x.legs.slice(0,30).map(l=>[+l[0]||0,+l[1]||0]);
   return p;
 }
@@ -429,6 +437,7 @@ function runLayout(){
     const {q,bad}=readPiece(p);if(bad.length){out.push(null);return}
     const g=T[p.type].geom(q);
     if(!g.ports){side.push(i);out.push({g});return}
+    if(p.at){const a=p.at,r=(+a.r||0)*D2R,d=a.d||[Math.cos(r),Math.sin(r),0],u=a.u||[0,0,1];W={o:[a.x,a.y,a.z],d,u,l:vcross(u,d)};last=null}
     const F=frameOf(g.ports.in),roll=(+p.turn||0)*D2R,swap=p.turn==='90'||p.turn==='270';
     const loc=r=>{if(roll)r=vrot(r,F.d,roll);return [vdot(r,F.d),vdot(r,F.l),vdot(r,F.u)]};
     const xd=v=>{const c=loc(v);return vadd(vadd(vmul(W.d,c[0]),vmul(W.l,c[1])),vmul(W.u,c[2]))};
@@ -479,7 +488,7 @@ const MAT={};
 function mats(){if(MAT.m)return MAT;
   const sm=(c,m,r,x)=>new THREE.MeshStandardMaterial(Object.assign({color:c,metalness:m,roughness:r,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1},x||{}));
   MAT.m=sm(0xc4c9c6,.55,.45);MAT.sel=sm(0xffb27a,.35,.5);MAT.steel=sm(0x6f7780,.6,.45);MAT.steelSel=sm(0xff8a3d,.4,.5);
-  MAT.ghost=sm(0x9fb4c8,.1,.8,{transparent:true,opacity:.25,depthWrite:false});MAT.collar=sm(0xd8dcda,.5,.45);
+  MAT.ghost=sm(0x9fb4c8,.1,.8,{transparent:true,opacity:.25,depthWrite:false});MAT.collar=sm(0xd8dcda,.5,.45);MAT.hole=sm(0x15191c,0,1,{polygonOffsetFactor:-4,polygonOffsetUnits:-4});
   MAT.e=new THREE.LineBasicMaterial({color:0x2b3a33});MAT.soft=new THREE.LineBasicMaterial({color:0x7d8a84});return MAT}
 function stockShape(s){const S=STOCK[s],a=S.a,b=S.b,t=S.t||.1,sh=new THREE.Shape();
   const P=pts=>{sh.moveTo(pts[0][0],pts[0][1]);pts.slice(1).forEach(q=>sh.lineTo(q[0],q[1]));sh.closePath()};
@@ -504,6 +513,11 @@ function addPiece(g,geo,xf,hl,pi){
     const gg=new THREE.BufferGeometry().setFromPoints(pos);gg.computeVertexNormals();
     const me=new THREE.Mesh(gg,s.ghost?M.ghost:s.name==='tap collar'&&!hl?M.collar:mat);me.userData={ghost:!!s.ghost,pi,tap:s.name==='tap collar'?s.tap:null};g.add(me);
     if(!s.ghost)g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines),M.e));
+    if(s.name==='tap collar'){ // dark opening so the hole reads as a hole, even with no collar
+      const c=s.b.reduce((a,v)=>vadd(a,vmul(v,1/n)),[0,0,0]);let nv=vnorm(s.t.reduce((a,v,i)=>vadd(a,vsub(v,s.b[i])),[0,0,0]));
+      if(!isFinite(nv[0]))nv=[0,0,1];const sag=Math.max(0,...s.b.map(v=>vdot(vsub(v,c),nv))),cc=vadd(c,vmul(nv,sag+0.02)),hp=[];
+      for(let i=0;i<n;i++){const j=(i+1)%n;hp.push(P(cc),P(vadd(s.b[i],vmul(nv,.02))),P(vadd(s.b[j],vmul(nv,.02))))}
+      const hg=new THREE.BufferGeometry().setFromPoints(hp);hg.computeVertexNormals();const hm=new THREE.Mesh(hg,M.hole);hm.userData={pi,tap:s.tap};g.add(hm)}
     if(soft.length)g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(soft),M.soft));
   }
   for(const pl of geo.plates){
@@ -528,15 +542,24 @@ function addPiece(g,geo,xf,hl,pi){
 function clearGroup(){const g=three.group;while(g.children.length){const o=g.children.pop();o.geometry&&o.geometry.dispose()}
   three.tags.forEach(t=>t.el.remove());three.tags=[]}
 function tag(txt,v,key){const d=document.createElement('div');d.className='tag';d.textContent=txt;three.el.appendChild(d);three.tags.push({el:d,v,key})}
-let runMsgs=[],pickInv={};
+let runMsgs=[],pickInv={},pickXf={};
+// a placed part: p.at={x,y,z,r,top} puts its base (or top) center at x,y,z, turned r degrees. Hangers use their own origin (bottom of the duct).
+function placeFns(p,g){const a=p.at,b=geomBox(g),anc=p.type==='hanger'?[0,0,0]:[(b.mn[0]+b.mx[0])/2,(b.mn[1]+b.mx[1])/2,a.top?b.mx[2]:b.mn[2]],r=(+a.r||0)*D2R,o=[a.x,a.y,a.z],Z=[0,0,1];
+  return {xf:v=>vadd(vrot(vsub(v,anc),Z,r),o),xfi:v=>vadd(vrot(vsub(v,o),Z,-r),anc)}}
+const isSide=p=>!RUN_TYPES.includes(p.type);
 function build(runOnly){
-  if(!three)return;clearGroup();runMsgs=[];pickInv={};
+  if(!three)return;clearGroup();runMsgs=[];pickInv={};pickXf={};
   if(showAll){const {out,side,msgs}=runLayout();runMsgs=msgs;const box={mn:[1e9,1e9,1e9],mx:[-1e9,-1e9,-1e9]};let any=false;
-    out.forEach((r,i)=>{if(!r||!r.xf)return;addPiece(three.group,r.g,r.xf,i===job.sel,i);pickInv[i]=r.xfi;any=true;
+    const grow=b=>{for(let k=0;k<3;k++){box.mn[k]=Math.min(box.mn[k],b.mn[k]);box.mx[k]=Math.max(box.mx[k],b.mx[k])}};
+    out.forEach((r,i)=>{if(!r||!r.xf)return;addPiece(three.group,r.g,r.xf,i===job.sel,i);pickInv[i]=r.xfi;pickXf[i]=r.xf;any=true;
       const b=geomBox(r.g,r.xf);for(let k=0;k<3;k++){box.mn[k]=Math.min(box.mn[k],b.mn[k]);box.mx[k]=Math.max(box.mx[k],b.mx[k])}
       const c=b.mn.map((v,k)=>(v+b.mx[k])/2);tag(`${i+1}`+(job.pieces[i].qty>1?` ×${job.pieces[i].qty}`:''),V([c[0],c[1],b.mx[2]+2]),1)});
     let x=any?box.mn[0]:0;const y=any?box.mn[1]-12:0,z0=any?box.mn[2]:0;
-    if(!runOnly)side.forEach(i=>{const g=out[i].g,b=geomBox(g),w=b.mx[0]-b.mn[0];const off=[x-b.mn[0],y-b.mx[1],z0-b.mn[2]];
+    const loose=side.filter(i=>!job.pieces[i].at);
+    side.filter(i=>job.pieces[i].at).forEach(i=>{const p=job.pieces[i],g=out[i].g;if(p.type==='hanger')g.parts=g.parts.filter(s=>!s.ghost);
+      const f=placeFns(p,g);addPiece(three.group,g,f.xf,i===job.sel,i);pickInv[i]=f.xfi;pickXf[i]=f.xf;
+      const b=geomBox(g,f.xf);tag(`${i+1}`+(p.qty>1?` ×${p.qty}`:''),V([(b.mn[0]+b.mx[0])/2,(b.mn[1]+b.mx[1])/2,b.mx[2]+2]),1)});
+    if(!runOnly)loose.forEach(i=>{const g=out[i].g,b=geomBox(g),w=b.mx[0]-b.mn[0];const off=[x-b.mn[0],y-b.mx[1],z0-b.mn[2]];
       addPiece(three.group,g,v=>vadd(v,off),i===job.sel,i);pickInv[i]=v=>vsub(v,off);tag(`${i+1}`+(job.pieces[i].qty>1?` ×${job.pieces[i].qty}`:''),V([x+w/2,y-(b.mx[1]-b.mn[1])-3,z0]),1);x+=w+8});
   }else{const {q,bad}=readPiece(cur());if(bad.length)return;const g=pieceGeom(q),xf=v=>vadd(v,g.off);addPiece(three.group,g,xf,false,job.sel);pickInv[job.sel]=v=>vsub(v,g.off);
     g.tags.forEach(([t,v])=>tag(t,V(xf(v))))}
@@ -583,7 +606,11 @@ function initPick(){
   el.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
   el.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>8){down=null;return}down=null;
     const b=el.getBoundingClientRect();m.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);
-    rc.setFromCamera(m,three.cam);const hit=rc.intersectObjects(three.group.children.filter(o=>o.isMesh&&!o.userData.ghost&&o.userData.pi!=null))[0];
+    rc.setFromCamera(m,three.cam);
+    if(moveMode){const hit=rc.intersectObjects(three.group.children.filter(o=>o.isMesh&&!o.userData.ghost&&o.userData.pi!=null&&o.userData.pi!==job.sel))[0];
+      if(hit){const nn=hit.face?hit.face.normal.clone():new THREE.Vector3(0,1,0);if(nn.dot(rc.ray.direction)>0)nn.negate();placeAt(toModel(hit.point),toModel(nn),hit.object.userData.pi,hit.object.userData.tap)}
+      else{const gp=new THREE.Vector3();if(rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-three.grid.position.y),gp))placeAt(toModel(gp),[0,0,1],null);else say('Tap a part or the floor grid.')}
+      return}const hit=rc.intersectObjects(three.group.children.filter(o=>o.isMesh&&!o.userData.ghost&&o.userData.pi!=null))[0];
     onPick(hit)});
 }
 function onPick(hit){
@@ -601,6 +628,51 @@ let sayT=0;function say(t){const h=$('hint');h.textContent=t;h.classList.add('on
 function setHoleMode(on){holeMode=on;$('holeBtn').setAttribute('aria-pressed',on);$('view').classList.toggle('holing',on);
   $('hint').textContent=on?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it';if(on)closePop()}
 const HOLE_TYPES=['rect','trans','pipe','plate'];
+// ---------- move a part into place in the assembly ----------
+let moveMode=false;
+const HINT0='Drag to spin · pinch to zoom · tap a part to pick it';
+function setMoveMode(on){
+  if(on){
+    if(holeMode)setHoleMode(false);closePop();if(!showAll){showAll=true;store.view='run';$('allBtn').setAttribute('aria-pressed',true);update()}}
+  moveMode=on;$('moveBtn').setAttribute('aria-pressed',on);$('view').classList.toggle('holing',on);
+  $('hint').textContent=on?(cur().type==='hanger'?'Tap the duct to hang it there':isSide(cur())?'Tap where it goes: a duct, another part or the floor':'Tap a hole collar to branch off it, or tap where this run starts'):HINT0}
+const s16=v=>Math.round(v*16)/16;
+function placeAt(P,nrm,hostPi,tapIx){
+  const p=cur(),host=hostPi!=null?job.pieces[hostPi]:null;let r=p.at?+p.at.r||0:0;
+  const dirAt=l=>{const xf=pickXf[hostPi];const d=vsub(xf(vadd(l,[1,0,0])),xf(l));return Math.abs(d[2])>0.7?null:Math.round(Math.atan2(d[1],d[0])/D2R)};
+  if(!isSide(p)){ // a duct piece starts its own run (a branch, or a second line of duct)
+    if(hostPi===job.sel)return;
+    const g0=T[p.type].geom(readPiece(p).q),sh=g0.ports.in.shape,half=sh.d?sh.d/2:sh.h/2;
+    if(host&&tapIx!=null&&pickXf[hostPi]){const hq=readPiece(host).q,hg=T[host.type].geom(hq),c=hg.parts.find(s=>s.name==='tap collar'&&s.tap===tapIx);
+      if(c){const xf=pickXf[hostPi],avg=a=>a.reduce((m,v)=>vadd(m,vmul(v,1/a.length)),[0,0,0]),cb=avg(c.b),ct=avg(c.t),o=xf(ct),d=vnorm(vsub(o,xf(cb)));
+        let u=vnorm(vsub(xf(vadd(cb,[1,0,0])),xf(cb)));u=vnorm(vsub(u,vmul(d,vdot(u,d))));const tp=host.taps[tapIx];
+        pushUndo();if(p.type==='pipe'||!sh.w){if('D' in p)p.D=tp.d}else if(tp.shape==='rect'){p.W=tp.h;p.H=tp.w}
+        p.at={x:s16(o[0]),y:s16(o[1]),z:s16(o[2]),r:Math.round(Math.atan2(d[1],d[0])/D2R),top:0,d,u};
+        setMoveMode(false);renderEditor();update();say(`Branched off tap ${tapIx+1} on ${pName(host,hostPi)}.`);return}}
+    if(host&&!isSide(host)&&pickXf[hostPi]){const a=dirAt(pickInv[hostPi](P));if(a!=null)r=a}
+    const o=vadd(P,vmul(nrm,half));pushUndo();p.at={x:s16(o[0]),y:s16(o[1]),z:s16(o[2]),r,top:0};
+    setMoveMode(false);renderEditor();update();say('This piece now starts its own run. The pieces after it follow it.');return}
+  if(p.type==='hanger'){
+    if(!host||!['rect','pipe'].includes(host.type)||!pickXf[hostPi]){say('Tap a straight duct or round pipe to hang it on.');return}
+    const {q}=readPiece(host),l=pickInv[hostPi](P),hh=host.type==='rect'?q.H/2:q.D/2,ang=dirAt([l[0],0,0]);
+    if(ang==null){say('That duct runs straight up. Hangers go on level duct.');return}
+    pushUndo();const base=pickXf[hostPi]([l[0],0,-hh]);
+    if(host.type==='rect'){p.W=q.W;p.H=q.H}else{p.W=q.D;p.H=q.D}
+    p.at={x:s16(base[0]),y:s16(base[1]),z:s16(base[2]),r:ang,top:0};
+  }else{
+    if(host&&!isSide(host)&&pickXf[hostPi]){const a=dirAt(pickInv[hostPi](P));if(a!=null)r=a}
+    pushUndo();p.at={x:s16(P[0]),y:s16(P[1]),z:s16(P[2]),r,top:nrm[2]<-0.5?1:0};
+  }
+  setMoveMode(false);renderEditor();update();
+  say(p.type==='hanger'?`Hung on ${pName(host,hostPi)}. Sized ${fr(p.W)} × ${fr(p.H)}.`:p.at.top?'Placed under it. Turn it or nudge it with the numbers.':'Placed. Turn it or nudge it with the numbers.')}
+function renderPlace(){
+  const p=cur(),a=p.at,A=k=>`data-at="${k}"`;$('placeBox').hidden=false;
+  if(!isSide(p)&&!a){$('placeBox').innerHTML=`<label>Place in the assembly</label><p class="hint">${job.sel?'Joined to the end of the piece before it.':'Starts the first run.'} To start a separate run, like a branch off a tap or a second duct line, tap <b>Move it</b>.</p><div class="btns"><button id="atMove">Move it</button></div>`;return}
+  $('placeBox').innerHTML=`<label>Place in the assembly</label>`+(a?
+    `<div class="row">${inp('at_x',A('x'),'Along (X)',a.x,'text')}${inp('at_y',A('y'),'Across (Y)',a.y,'text')}</div>
+     <div class="row">${inp('at_z',A('z'),'Height (Z)',a.z,'text')}<div><label for="at_r">Turn</label><select id="at_r" ${A('r')}>${opts([0,45,90,135,180,225,270,315].concat([((Math.round(a.r)%360)+360)%360]).filter((v,i,l)=>l.indexOf(v)===i).sort((x,y)=>x-y).map(v=>[v,v+'°']),((Math.round(a.r)%360)+360)%360)}</select></div></div>
+     <div class="btns"><button id="atMove" class="pri">Move it</button><button id="atClear">${isSide(p)?'Set aside':'Join to the piece before'}</button></div>`
+   :`<p class="hint">Sits off to the side for now. Tap <b>Move it</b>, then tap where it goes${p.type==='hanger'?' on the duct':''}.</p><div class="btns"><button id="atMove" class="pri">Move it</button></div>`)}
 function addHoleAt(pi,pt){
   const p=job.pieces[pi];
   if(!HOLE_TYPES.includes(p.type)){say('Holes go on straight duct, transitions, round pipe and flat sheets. Pick one of those.');return}
@@ -615,7 +687,7 @@ function addHoleAt(pi,pt){
     for(const [f,fi] of Object.entries(FACE_IX)){const P1=lerp(b[fi],tt[fi],s),P2=lerp(b[(fi+1)%4],tt[(fi+1)%4],s),mid=lerp(P1,P2,.5),ac=vnorm(vsub(P2,P1));
       const n=vnorm(vcross(vsub(lerp(tt[fi],tt[(fi+1)%4],.5),lerp(b[fi],b[(fi+1)%4],.5)),ac)),dd=Math.abs(vdot(vsub(pt,mid),n));
       if(!best||dd<best.dd)best={f,dd,off:vdot(vsub(mid,pt),ac),w:dist(P1,P2)}}
-    t.face=best.f;t.off=Math.round(best.off*16)/16;t.d=Math.max(3,Math.min(6,Math.floor(best.w-2)));t.w=Math.max(4,Math.min(10,Math.floor(best.w-2)));t.h=Math.max(3,Math.min(6,Math.floor(best.w/2)))}
+    t.face=best.f;t.off=Math.round(best.off*16)/16;t.d=Math.max(3,Math.min(6,Math.floor(best.w-2)));t.w=Math.max(4,Math.min(10,Math.floor(best.w-2)));t.h=Math.max(3,Math.min(6,Math.floor(best.w/2)));const lim=Math.max(0,best.w/2-0.5-(t.shape==='rect'?t.h:t.d)/2);t.off=Math.max(-lim,Math.min(lim,t.off))}
   p.taps.push(t);finishHole(pi,'tap',p.taps.length-1);
 }
 function finishHole(pi,kind,i){setHoleMode(false);job.sel=pi;renderEditor();update();openPop(pi,kind,i);say('Hole added. Set its size, or drag it with the numbers.')}
@@ -627,14 +699,14 @@ function renderPop(){
   if(pop.kind==='tap'){h=`<div class="sh"><b>Tap ${pop.i+1} · ${esc(FACES_R.find(f=>f[0]===x.face)[1])}</b><button id="popX">Done</button></div><div class="shf">`+
     (rd?'':`<div style="grid-column:1/-1"><label for="pp_shape">Shape</label><select id="pp_shape" ${a('shape')}>${opts([['round','Round'],['rect','Rectangular']],x.shape)}</select></div>`)+
     (x.shape==='round'||rd?inp('pp_d',a('d'),'Diameter',x.d):inp('pp_w',a('w'),'Along the run',x.w)+inp('pp_h',a('h'),'Across',x.h))+
-    inp('pp_col',a('col'),'Collar',x.col)+(x.shape==='round'||rd?'<div></div>':'')+inp('pp_at',a('at'),'Center from inlet',x.at)+inp('pp_off',a('off'),'Off center',x.off,'text')+'</div>'}
+    inp('pp_col',a('col'),'Collar',x.col)+(x.shape==='round'||rd?'<div></div>':'')+`<div style="grid-column:1/-1"><label for="pp_thru">Cut</label><select id="pp_thru" ${a('thru')}>${opts(THRU,String(x.thru?1:0))}</select></div>`+inp('pp_at',a('at'),'Center from inlet',x.at)+inp('pp_off',a('off'),'Off center',x.off,'text')+'</div>'}
   else{h=`<div class="sh"><b>Cutout ${pop.i+1}</b><button id="popX">Done</button></div><div class="shf"><div style="grid-column:1/-1"><label for="pp_shape">Shape</label><select id="pp_shape" ${a('shape')}>${opts(CUT_SHAPES,x.shape)}</select></div>`+
     (x.shape==='round'?inp('pp_d',a('d'),'Diameter',x.d)+'<div></div>':inp('pp_w',a('w'),x.shape==='slot'?'Slot length':'Width',x.w)+inp('pp_h',a('h'),x.shape==='slot'?'Slot width':'Height',x.h))+
     inp('pp_x',a('x'),'From left edge',x.x)+inp('pp_y',a('y'),'Up from bottom',x.y)+'</div>'}
   $('pop').innerHTML=h+`<div class="btns"><button id="popDel">Delete hole</button></div>`;$('pop').hidden=false;
 }
 function popInput(e){const k=e.target.dataset.pk;if(!k||!pop)return;const p=job.pieces[pop.pi],x=pop.kind==='tap'?p.taps[pop.i]:p.cuts[pop.i];
-  if(k==='shape'){x.shape=e.target.value;renderPop()}else x[k]=parse(e.target.value);
+  if(k==='shape'){x.shape=e.target.value;renderPop()}else if(k==='thru')x.thru=+e.target.value;else x[k]=parse(e.target.value);
   if(pop.kind==='tap')renderTaps();else renderCuts();update()}
 // undo: a short history of the job
 const undoStack=[];
@@ -670,6 +742,7 @@ function renderEditor(){
   $('profEd').hidden=p.type!=='custom';if(p.type==='custom')renderProf();
   $('tapBox').hidden=!d.taps;if(d.taps)renderTaps();
   $('cutBox').hidden=!d.cuts;if(d.cuts)renderCuts();
+  renderPlace();
   $('delBtn').disabled=job.pieces.length<2;$('upBtn').disabled=job.sel===0;$('dnBtn').disabled=job.sel===job.pieces.length-1;
   refreshAuto();
 }
@@ -701,6 +774,7 @@ function renderTaps(){
     ${rd?'<div></div>':`<div><label for="tp${i}shape">Shape</label><select id="tp${i}shape" ${a('shape')}>${opts([['round','Round'],['rect','Rectangular']],t.shape)}</select></div>`}</div>
     ${t.shape==='round'||rd?`<div class="row">${inp(`tp${i}d`,a('d'),'Diameter',t.d)}${inp(`tp${i}col`,a('col'),'Collar',t.col)}</div>`
       :`<div class="row">${inp(`tp${i}w`,a('w'),'Along the run',t.w)}${inp(`tp${i}h`,a('h'),'Across',t.h)}</div><div class="row">${inp(`tp${i}col`,a('col'),'Collar',t.col)}<div></div></div>`}
+    <div><label for="tp${i}thru">Cut</label><select id="tp${i}thru" ${a('thru')}>${opts(THRU,String(t.thru?1:0))}</select></div>
     <div class="row">${inp(`tp${i}at`,a('at'),'Center from inlet end',t.at)}${inp(`tp${i}off`,a('off'),'Off center',t.off,'text')}</div>
     <button data-tapdel="${i}">Remove tap ${i+1}</button></fieldset>`}).join('');
 }
@@ -737,7 +811,7 @@ function pieceRows(p){
   if(!d.frame)r.push(['Gauge',pGauge(p)+(p.gauge||job.gauge!=='auto'?'':' (standard)')]);
   if(endName(p))r.push(['Ends',endName(p)]);if(splitName(p))r.push(['Made in',splitName(p)]);
   if(d.turn)r.push(['Turns',TURNS.find(t=>t[0]===p.turn)[1]]);
-  (q.taps||[]).forEach((t,i)=>r.push([`Tap ${i+1}`,`${t.shape==='round'||p.type==='pipe'?fr(t.d)+' round':fr(t.w)+' × '+fr(t.h)+' rect'} on ${FACES_R.find(f=>f[0]===t.face)[1].toLowerCase()}, center ${fr(t.at)} from inlet${t.off?`, ${fr(t.off)} off center`:''}, ${fr(t.col)} collar`]));
+  (q.taps||[]).forEach((t,i)=>r.push([`Tap ${i+1}`,`${t.shape==='round'||p.type==='pipe'?fr(t.d)+' round':fr(t.w)+' × '+fr(t.h)+' rect'} on ${FACES_R.find(f=>f[0]===t.face)[1].toLowerCase()}, center ${fr(t.at)} from inlet${t.off?`, ${fr(t.off)} off center`:''}, ${fr(t.col)} collar${t.thru?', cut through both walls':''}`]));
   if(p.note)r.push(['Notes',p.note]);return r;
 }
 function jobRows(){return [['Job',job.name||'–'],['Customer',job.cust||'–'],['Site',job.site||'–'],['Tech',[job.tech,job.phone].filter(Boolean).join(' · ')||'–'],['Needed by',job.need||'–'],['Pieces',`${job.pieces.length} line${job.pieces.length===1?'':'s'}, ${job.pieces.reduce((s,p)=>s+p.qty,0)} total`]]}
@@ -973,10 +1047,14 @@ function init(){
   $('addGrid').addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(b)addPart(b.dataset.add)});
   $('addClose').addEventListener('click',()=>$('addDlg').close());
   $('rmBtn').addEventListener('click',removePart);$('undoBtn').addEventListener('click',undo);
-  $('holeBtn').addEventListener('click',()=>setHoleMode(!holeMode));
+  $('holeBtn').addEventListener('click',()=>{if(moveMode)setMoveMode(false);setHoleMode(!holeMode)});
+  $('moveBtn').addEventListener('click',()=>setMoveMode(!moveMode));
+  $('placeBox').addEventListener('click',e=>{if(e.target.id==='atMove')setMoveMode(true);if(e.target.id==='atClear'){pushUndo();delete cur().at;renderPlace();update()}});
+  $('placeBox').addEventListener('focusin',e=>{if(e.target.dataset.at)pushUndo()});
+  $('placeBox').addEventListener('input',e=>{const k=e.target.dataset.at,a=cur().at;if(!k||!a)return;const v=k==='r'?+e.target.value:parse(e.target.value);if(isFinite(v)){a[k]=v;if(k==='r'){delete a.d;delete a.u}update()}});
   $('pop').addEventListener('input',popInput);
   $('pop').addEventListener('click',e=>{if(e.target.id==='popX')closePop();if(e.target.id==='popDel'&&pop){pushUndo();const p=job.pieces[pop.pi];(pop.kind==='tap'?p.taps:p.cuts).splice(pop.i,1);closePop();renderEditor();update()}});
-  $('dupBtn').addEventListener('click',()=>{pushUndo();const c=JSON.parse(JSON.stringify(cur()));c.id=uid();c.label=c.label?c.label+' (copy)':'';job.pieces.splice(job.sel+1,0,c);select(job.sel+1)});
+  $('dupBtn').addEventListener('click',()=>{pushUndo();const c=JSON.parse(JSON.stringify(cur()));c.id=uid();c.label=c.label?c.label+' (copy)':'';if(c.at){const r=(+c.at.r||0)*D2R,st=c.type==='hanger'?96:24;c.at.x=s16(c.at.x+st*Math.cos(r));c.at.y=s16(c.at.y+st*Math.sin(r))}job.pieces.splice(job.sel+1,0,c);select(job.sel+1)});
   $('delBtn').addEventListener('click',removePart);
   $('upBtn').addEventListener('click',()=>{const i=job.sel;if(i<1)return;pushUndo();[job.pieces[i-1],job.pieces[i]]=[job.pieces[i],job.pieces[i-1]];select(i-1)});
   $('dnBtn').addEventListener('click',()=>{const i=job.sel;if(i>=job.pieces.length-1)return;pushUndo();[job.pieces[i+1],job.pieces[i]]=[job.pieces[i],job.pieces[i+1]];select(i+1)});
@@ -1001,7 +1079,7 @@ function init(){
     const r=e.target.closest('[data-rm]');if(r&&p.legs.length>1){p.legs.splice(+r.dataset.rm,1);p.legs[p.legs.length-1][1]=0;renderProf();update()}});
   $('tapAdd').addEventListener('click',()=>{const p=cur(),t=newTap(),{q}=readPiece(p);t.at=Math.round((q.L||24)/2);if(p.type==='pipe')t.d=Math.min(6,Math.max(3,Math.floor((q.D||8)*0.6)));p.taps.push(t);renderTaps();update()});
   $('tapList').addEventListener('input',e=>{const i=e.target.dataset.tap,k=e.target.dataset.tk;if(i==null)return;const t=cur().taps[+i];
-    if(k==='face'||k==='shape'){t[k]=e.target.value;if(k==='shape')renderTaps()}else t[k]=parse(e.target.value);update()});
+    if(k==='face'||k==='shape'){t[k]=e.target.value;if(k==='shape')renderTaps()}else if(k==='thru')t.thru=+e.target.value;else t[k]=parse(e.target.value);update()});
   $('tapList').addEventListener('click',e=>{const b=e.target.closest('[data-tapdel]');if(b){pushUndo();closePop();cur().taps.splice(+b.dataset.tapdel,1);renderTaps();update()}});
   $('cutAdd').addEventListener('click',()=>{const p=cur();p.cuts.push(newCut(readPiece(p).q));renderCuts();update()});
   $('cutList').addEventListener('input',e=>{const i=e.target.dataset.cut,k=e.target.dataset.ck;if(i==null)return;const c=cur().cuts[+i];
