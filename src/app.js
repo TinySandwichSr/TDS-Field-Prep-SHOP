@@ -1004,9 +1004,10 @@ async function share(){
 // ---------- open / save jobs ----------
 const JOBF=[['jName','name'],['jCust','cust'],['jSite','site'],['jTech','tech'],['jPhone','phone'],['jNeed','need'],['jNotes','notes']];
 function loadJob(j){job=j;store.job=job;save();forceFit=true;fillJob();renderEditor();update();stripUI()}
-function stripUI(){const ex=!!job.example;$('jobStrip').classList.toggle('ex',ex);$('jsKeep').hidden=!ex;
-  $('jsName').textContent=ex?`Example: ${(job.name||'').replace(/^Example:\s*/,'')} (not saved)`:`Job: ${job.name||'untitled'}`;
-  $('jsClose').textContent=ex?'Close example':'Close job'}
+function stripUI(){const ex=!!job.example;$('jobStrip').classList.toggle('ex',ex);$('jsKeep').hidden=!ex;$('jNew').hidden=ex;$('jSave').hidden=ex;
+  $('jsLbl').textContent=ex?'Example job (look only, not saved)':'Your job';
+  $('jsName').textContent=ex?(job.name||'').replace(/^Example:\s*/,''):(job.name||'Untitled job');
+  $('jsClose').textContent=ex?'✕ Close example':'✕ Close job'}
 const blankJob=j=>!j.name&&!j.cust&&!j.site&&!j.notes&&j.pieces.length<2;
 function storeJob(){const i=store.jobs.findIndex(e=>e.job.id===job.id),e={saved:Date.now(),job:JSON.parse(JSON.stringify(job))};if(i>=0)store.jobs[i]=e;else store.jobs.unshift(e);save()}
 function closeJob(){pushUndo();closePop();
@@ -1223,10 +1224,9 @@ function init(){
   $('allBtn').setAttribute('aria-pressed',showAll);
   $('allBtn').addEventListener('click',e=>{showAll=!showAll;store.view=showAll?'run':'piece';e.currentTarget.setAttribute('aria-pressed',showAll);closePop();forceFit=true;update()});
   // jobs
-  $('jNew').addEventListener('click',()=>{pushUndo();loadJob(newJob());$('jobDet').open=true});
+  $('jNew').addEventListener('click',()=>{pushUndo();closePop();const kept=!job.example&&!blankJob(job);if(kept)storeJob();delete store.prevJob;loadJob(newJob());$('jobDet').open=true;say(kept?'Your last job is saved in Open job. Started a new job.':'Started a new job.')});
   $('jSave').addEventListener('click',()=>{if(job.example){$('jsKeep').click();return}const i=store.jobs.findIndex(j=>j.job.id===job.id),e={saved:Date.now(),job:JSON.parse(JSON.stringify(job))};if(i>=0)store.jobs[i]=e;else store.jobs.unshift(e);save();$('jSave').textContent='Saved';setTimeout(()=>$('jSave').textContent='Save job',1500)});
   $('jOpen').addEventListener('click',()=>{jobsList();$('jobsDlg').showModal()});
-  $('jsOpen').addEventListener('click',()=>{jobsList();$('jobsDlg').showModal()});
   $('jsClose').addEventListener('click',closeJob);
   $('jsKeep').addEventListener('click',()=>{delete job.example;delete store.prevJob;job.name=(job.name||'').replace(/^Example:\s*/,'')+' (copy)';store.job=job;fillJob();storeJob();renderList();say('Saved as your own job. It is in Open job now.')});
   $('jobsClose').addEventListener('click',()=>$('jobsDlg').close());

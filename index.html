@@ -175,10 +175,17 @@ fieldset.tap button{margin-top:8px}
 #placeBar:not([hidden])~.tapHint{display:none}
 @media(max-width:480px){#placeBar{font-size:14px;bottom:56px}}
 #pop .jgrid{grid-template-columns:1fr 1fr 1fr}#pop .jgrid button.pri{background:#22c55e;color:#000;border-color:#22c55e}@media(max-width:480px){#pop .jgrid{grid-template-columns:1fr 1fr}#pop .jgrid .pri{grid-column:1/-1}}
-.jobstrip{grid-column:1/-1;order:-3;display:flex;align-items:center;gap:8px;padding:6px 10px;background:#0b1a12;color:#fff;border-bottom:1px solid #22313a;flex-wrap:wrap}
-#jsName{flex:1 1 140px;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.jobstrip .jsb{display:flex;gap:6px;flex-wrap:wrap}.jobstrip button{padding:6px 10px;font-size:14px}
-.jobstrip.ex{background:#3a2a05;border-bottom-color:#f59e0b}.jobstrip.ex #jsName{color:#fde68a}.jobstrip #jsKeep{background:#f59e0b;color:#000;border-color:#f59e0b}
+.jobstrip{grid-column:1/-1;order:-3;display:flex;align-items:center;gap:10px;padding:8px 10px;background:#0b1a12;color:#fff;border-bottom:2px solid #22c55e;flex-wrap:wrap}
+.jsname{flex:1 1 160px;min-width:0;display:flex;flex-direction:column;line-height:1.15}
+#jsLbl{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#86efac;font-weight:700}
+#jsName{font-size:18px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jobstrip .jsb{display:flex;gap:6px;flex-wrap:wrap}
+.jobstrip button{padding:10px 14px;font-size:16px;font-weight:700;background:#fff;color:#0b1a12;border:2px solid #fff;border-radius:10px}
+.jobstrip button.jso{background:#22c55e;border-color:#22c55e;color:#000}
+.jobstrip button.jsc{background:transparent;color:#fff;border-color:#f87171}
+.jobstrip.ex{background:#3a2a05;border-bottom-color:#f59e0b}.jobstrip.ex #jsLbl{color:#fcd34d}.jobstrip.ex #jsName{color:#fde68a}
+.jobstrip #jsKeep{background:#f59e0b;color:#000;border-color:#f59e0b}
+@media(max-width:600px){.jobstrip .jsb{display:grid;grid-template-columns:1fr 1fr;width:100%}.jobstrip button{padding:11px 8px}.jobstrip.ex .jsc{grid-column:1/-1}}
 @media print{.jobstrip{display:none}}
 
 </style>
@@ -190,10 +197,11 @@ fieldset.tap button{margin-top:8px}
 <nav><a href="#build" id="tBuild" aria-current="page">Build</a><a href="#print" id="tPrint">Print</a><a href="#cut-files" id="tCut">Cut files</a><a href="#how-to" id="tHow">How to</a></nav></header>
 
 <main id="pBuild">
-<div class="jobstrip" id="jobStrip"><span id="jsName"></span><span class="jsb"><button id="jsKeep" hidden>Keep as my job</button><button id="jsClose">Close job</button><button id="jsOpen">Open job</button></span></div>
+<div class="jobstrip" id="jobStrip"><div class="jsname"><small id="jsLbl">Job</small><span id="jsName"></span></div>
+<div class="jsb"><button id="jOpen" class="jso">Open job</button><button id="jNew">+ New job</button><button id="jSave">Save job</button><button id="jsKeep" hidden>Keep as my job</button><button id="jsClose" class="jsc">✕ Close job</button></div></div>
 <ol class="steps" aria-label="How it works"><li><button data-step="1"><b>1</b> Pick<span> a part</span></button></li><li><button data-step="2"><b>2</b> Snap<span> it on</span></button></li><li><button data-step="3"><b>3</b> Check<span> sizes</span></button></li><li><button data-step="4" class="go"><b>4</b> <span>Send for quote</span><em>Quote</em></button></li></ol>
 <aside>
-  <details class="info" id="jobDet"><summary>Job: <span id="jobTitle" style="margin-left:6px"></span></summary>
+  <details class="info" id="jobDet"><summary>Job details: <span id="jobTitle" style="margin-left:6px"></span></summary>
     <label for="jName">Job name</label><input id="jName" placeholder="Smith Dental RTU 2">
     <div class="row"><div><label for="jCust">Customer</label><input id="jCust"></div>
     <div><label for="jSite">Site / address</label><input id="jSite"></div></div>
@@ -202,7 +210,6 @@ fieldset.tap button{margin-top:8px}
     <div class="row"><div><label for="jGauge">Default gauge</label><select id="jGauge"></select></div>
     <div><label for="jNeed">Needed by</label><input id="jNeed" type="date"></div></div>
     <label for="jNotes">Job notes</label><textarea id="jNotes" class="note" placeholder="Access, insulation, liner, anything the shop should know"></textarea>
-    <div class="jobbar"><button id="jNew">New job</button><button id="jSave">Save job</button><button id="jOpen">Open job</button></div>
   </details>
 
   <label>Pieces <span class="hint" style="font-weight:400">(duct joins in this order)</span></label>
@@ -357,12 +364,12 @@ fieldset.tap button{margin-top:8px}
 <div id="addGrid"></div>
 <div class="btns"><button id="addClose">Close</button></div></dialog>
 
-<dialog id="jobsDlg"><h2 style="margin-top:4px">Saved jobs</h2>
-<p class="hint">Jobs saved on this device.</p>
+<dialog id="jobsDlg"><h2 style="margin-top:4px">Open a job</h2>
+<h3 style="margin:10px 0 4px">Your saved jobs</h3><p class="hint">Saved on this device. Tap one to open it.</p>
 <ul class="plist" id="jobsList"></ul>
-<h3 style="margin:14px 0 4px">Examples</h3><p class="hint">Opens a finished job to look over. Save your current job first if you want to keep it; Undo also brings it back.</p>
+<h3 style="margin:14px 0 4px">Examples</h3><p class="hint">Opens a finished job to look over. Your own job is kept: tap Close example to go back to it.</p>
 <div class="btns" id="exBtns"><button data-ex="commercial">Commercial: office RTU supply</button><button data-ex="residential">Residential: basement furnace</button></div>
-<div class="btns"><button id="jobImp">Open job file</button><button id="jobsClose">Close</button><input type="file" id="jobImpInput" accept=".json,.tdsjob,application/json,text/plain" hidden></div></dialog>
+<div class="btns"><button id="jobImp">Open a job file</button><button id="jobsClose">Cancel</button><input type="file" id="jobImpInput" accept=".json,.tdsjob,application/json,text/plain" hidden></div></dialog>
 
 <dialog id="pasteDlg"><h2 style="margin-top:4px">Paste job</h2>
 <textarea id="pasteTxt"></textarea>
@@ -2428,9 +2435,10 @@ async function share(){
 // ---------- open / save jobs ----------
 const JOBF=[['jName','name'],['jCust','cust'],['jSite','site'],['jTech','tech'],['jPhone','phone'],['jNeed','need'],['jNotes','notes']];
 function loadJob(j){job=j;store.job=job;save();forceFit=true;fillJob();renderEditor();update();stripUI()}
-function stripUI(){const ex=!!job.example;$('jobStrip').classList.toggle('ex',ex);$('jsKeep').hidden=!ex;
-  $('jsName').textContent=ex?`Example: ${(job.name||'').replace(/^Example:\s*/,'')} (not saved)`:`Job: ${job.name||'untitled'}`;
-  $('jsClose').textContent=ex?'Close example':'Close job'}
+function stripUI(){const ex=!!job.example;$('jobStrip').classList.toggle('ex',ex);$('jsKeep').hidden=!ex;$('jNew').hidden=ex;$('jSave').hidden=ex;
+  $('jsLbl').textContent=ex?'Example job (look only, not saved)':'Your job';
+  $('jsName').textContent=ex?(job.name||'').replace(/^Example:\s*/,''):(job.name||'Untitled job');
+  $('jsClose').textContent=ex?'✕ Close example':'✕ Close job'}
 const blankJob=j=>!j.name&&!j.cust&&!j.site&&!j.notes&&j.pieces.length<2;
 function storeJob(){const i=store.jobs.findIndex(e=>e.job.id===job.id),e={saved:Date.now(),job:JSON.parse(JSON.stringify(job))};if(i>=0)store.jobs[i]=e;else store.jobs.unshift(e);save()}
 function closeJob(){pushUndo();closePop();
@@ -2645,10 +2653,9 @@ function init(){
   $('allBtn').setAttribute('aria-pressed',showAll);
   $('allBtn').addEventListener('click',e=>{showAll=!showAll;store.view=showAll?'run':'piece';e.currentTarget.setAttribute('aria-pressed',showAll);closePop();forceFit=true;update()});
   // jobs
-  $('jNew').addEventListener('click',()=>{pushUndo();loadJob(newJob());$('jobDet').open=true});
+  $('jNew').addEventListener('click',()=>{pushUndo();closePop();const kept=!job.example&&!blankJob(job);if(kept)storeJob();delete store.prevJob;loadJob(newJob());$('jobDet').open=true;say(kept?'Your last job is saved in Open job. Started a new job.':'Started a new job.')});
   $('jSave').addEventListener('click',()=>{if(job.example){$('jsKeep').click();return}const i=store.jobs.findIndex(j=>j.job.id===job.id),e={saved:Date.now(),job:JSON.parse(JSON.stringify(job))};if(i>=0)store.jobs[i]=e;else store.jobs.unshift(e);save();$('jSave').textContent='Saved';setTimeout(()=>$('jSave').textContent='Save job',1500)});
   $('jOpen').addEventListener('click',()=>{jobsList();$('jobsDlg').showModal()});
-  $('jsOpen').addEventListener('click',()=>{jobsList();$('jobsDlg').showModal()});
   $('jsClose').addEventListener('click',closeJob);
   $('jsKeep').addEventListener('click',()=>{delete job.example;delete store.prevJob;job.name=(job.name||'').replace(/^Example:\s*/,'')+' (copy)';store.job=job;fillJob();storeJob();renderList();say('Saved as your own job. It is in Open job now.')});
   $('jobsClose').addEventListener('click',()=>$('jobsDlg').close());
