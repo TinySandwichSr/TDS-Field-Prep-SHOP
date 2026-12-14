@@ -71,3 +71,15 @@ fieldset.tap button{margin-top:8px}
 #placeBar:not([hidden])~.tapHint{display:none}
 @media(max-width:480px){#placeBar{font-size:14px;bottom:56px}}
 #pop .jgrid{grid-template-columns:1fr 1fr 1fr}#pop .jgrid button.pri{background:#22c55e;color:#000;border-color:#22c55e}@media(max-width:480px){#pop .jgrid{grid-template-columns:1fr 1fr}#pop .jgrid .pri{grid-column:1/-1}}
+.jobstrip{grid-column:1/-1;order:-3;display:flex;align-items:center;gap:10px;padding:8px 10px;background:#0b1a12;color:#fff;border-bottom:2px solid #22c55e;flex-wrap:wrap}
+.jsname{flex:1 1 160px;min-width:0;display:flex;flex-direction:column;line-height:1.15}
+#jsLbl{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#86efac;font-weight:700}
+#jsName{font-size:18px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jobstrip .jsb{display:flex;gap:6px;flex-wrap:wrap}
+.jobstrip button{padding:10px 14px;font-size:16px;font-weight:700;background:#fff;color:#0b1a12;border:2px solid #fff;border-radius:10px}
+.jobstrip button.jso{background:#22c55e;border-color:#22c55e;color:#000}
+.jobstrip button.jsc{background:transparent;color:#fff;border-color:#f87171}
+.jobstrip.ex{background:#3a2a05;border-bottom-color:#f59e0b}.jobstrip.ex #jsLbl{color:#fcd34d}.jobstrip.ex #jsName{color:#fde68a}
+.jobstrip #jsKeep{background:#f59e0b;color:#000;border-color:#f59e0b}
+@media(max-width:600px){.jobstrip .jsb{display:grid;grid-template-columns:1fr 1fr;width:100%}.jobstrip button{padding:11px 8px}.jobstrip.ex .jsc{grid-column:1/-1}}
+@media print{.jobstrip{display:none}}

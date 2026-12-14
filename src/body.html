@@ -2,9 +2,11 @@
 <nav><a href="#build" id="tBuild" aria-current="page">Build</a><a href="#print" id="tPrint">Print</a><!--#SHOP--><a href="#cut-files" id="tCut">Cut files</a><!--#END--><a href="#how-to" id="tHow">How to</a></nav></header>
 
 <main id="pBuild">
+<div class="jobstrip" id="jobStrip"><div class="jsname"><small id="jsLbl">Job</small><span id="jsName"></span></div>
+<div class="jsb"><button id="jOpen" class="jso">Open job</button><button id="jNew">+ New job</button><button id="jSave">Save job</button><button id="jsKeep" hidden>Keep as my job</button><button id="jsClose" class="jsc">✕ Close job</button></div></div>
 <ol class="steps" aria-label="How it works"><li><button data-step="1"><b>1</b> Pick<span> a part</span></button></li><li><button data-step="2"><b>2</b> Snap<span> it on</span></button></li><li><button data-step="3"><b>3</b> Check<span> sizes</span></button></li><li><button data-step="4" class="go"><b>4</b> <span>Send for quote</span><em>Quote</em></button></li></ol>
 <aside>
-  <details class="info" id="jobDet"><summary>Job: <span id="jobTitle" style="margin-left:6px"></span></summary>
+  <details class="info" id="jobDet"><summary>Job details: <span id="jobTitle" style="margin-left:6px"></span></summary>
     <label for="jName">Job name</label><input id="jName" placeholder="Smith Dental RTU 2">
     <div class="row"><div><label for="jCust">Customer</label><input id="jCust"></div>
     <div><label for="jSite">Site / address</label><input id="jSite"></div></div>
@@ -13,7 +15,6 @@
     <div class="row"><div><label for="jGauge">Default gauge</label><select id="jGauge"></select></div>
     <div><label for="jNeed">Needed by</label><input id="jNeed" type="date"></div></div>
     <label for="jNotes">Job notes</label><textarea id="jNotes" class="note" placeholder="Access, insulation, liner, anything the shop should know"></textarea>
-    <div class="jobbar"><button id="jNew">New job</button><button id="jSave">Save job</button><button id="jOpen">Open job</button></div>
   </details>
 
   <label>Pieces <span class="hint" style="font-weight:400">(duct joins in this order)</span></label>
@@ -168,12 +169,12 @@
 <div id="addGrid"></div>
 <div class="btns"><button id="addClose">Close</button></div></dialog>
 
-<dialog id="jobsDlg"><h2 style="margin-top:4px">Saved jobs</h2>
-<p class="hint">Jobs saved on this device.</p>
+<dialog id="jobsDlg"><h2 style="margin-top:4px">Open a job</h2>
+<h3 style="margin:10px 0 4px">Your saved jobs</h3><p class="hint">Saved on this device. Tap one to open it.</p>
 <ul class="plist" id="jobsList"></ul>
-<h3 style="margin:14px 0 4px">Examples</h3><p class="hint">Opens a finished job to look over. Save your current job first if you want to keep it; Undo also brings it back.</p>
+<h3 style="margin:14px 0 4px">Examples</h3><p class="hint">Opens a finished job to look over. Your own job is kept: tap Close example to go back to it.</p>
 <div class="btns" id="exBtns"><button data-ex="commercial">Commercial: office RTU supply</button><button data-ex="residential">Residential: basement furnace</button></div>
-<div class="btns"><button id="jobImp">Open job file</button><button id="jobsClose">Close</button><input type="file" id="jobImpInput" accept=".json,.tdsjob,application/json,text/plain" hidden></div></dialog>
+<div class="btns"><button id="jobImp">Open a job file</button><button id="jobsClose">Cancel</button><input type="file" id="jobImpInput" accept=".json,.tdsjob,application/json,text/plain" hidden></div></dialog>
 
 <dialog id="pasteDlg"><h2 style="margin-top:4px">Paste job</h2>
 <textarea id="pasteTxt"></textarea>
