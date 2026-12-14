@@ -127,6 +127,7 @@
     <li>After you mate a piece, <b>Align openings</b> turns it so the openings line up and sizes it to match. <b>Spin on joint</b> turns it 90° on the joint, and <b>Flip ends</b> puts its other end on the joint. If the sizes still differ, the app recommends the standard adapter (transition, reducer or square to round at 30° max taper) and adds it with one tap. Rect duct over 30 in gets TDC flanges, smaller gets S and drive.</li>
     <li>Set the quantity, gauge and ends. Put anything special in <b>Notes for the shop</b>.</li>
   </ol>
+  <p>Want to see it in action? Tap <b>Open job</b> and pick an example: a commercial office supply with trapeze hangers, a strut rack and wall brackets, or a simple residential basement run with strap hangers.</p>
   <h3>What you can build</h3>
   <ul>
     <li><b>Duct</b>: straight duct, transitions, radius elbows, square to round, round pipe and round elbows. Put round or rectangular <b>taps</b> on straight duct, transitions and pipe.</li>
@@ -170,6 +171,8 @@
 <dialog id="jobsDlg"><h2 style="margin-top:4px">Saved jobs</h2>
 <p class="hint">Jobs saved on this device.</p>
 <ul class="plist" id="jobsList"></ul>
+<h3 style="margin:14px 0 4px">Examples</h3><p class="hint">Opens a finished job to look over. Save your current job first if you want to keep it; Undo also brings it back.</p>
+<div class="btns" id="exBtns"><button data-ex="commercial">Commercial: office RTU supply</button><button data-ex="residential">Residential: basement furnace</button></div>
 <div class="btns"><button id="jobImp">Open job file</button><button id="jobsClose">Close</button><input type="file" id="jobImpInput" accept=".json,.tdsjob,application/json,text/plain" hidden></div></dialog>
 
 <dialog id="pasteDlg"><h2 style="margin-top:4px">Paste job</h2>
