@@ -938,7 +938,7 @@ function renderPrint(){
       const mr=g&&g.members.length?memberRows(g,p.qty):[];const pic=!bad.length&&p.type==='plate'?sheetSvg(q):imgs[i]?`<img src="${imgs[i]}" alt="3D view of ${esc(pName(p,i))}">`:'<div></div>';
       return `<div class="pcard"><h3>${esc(pName(p,i))}<span class="badge">×${p.qty}</span></h3><div class="pc">${pic}<div><table>${pieceRows(p).map(([a,b])=>`<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>${w.map(x=>`<p class="warn">${esc(x)}</p>`).join('')}</div></div>`+
         (mr.length?`<div style="padding:0 12px 12px"><table class="stack"><thead><tr><th>Member</th><th>Stock</th><th>Cut length</th><th>Ends</th><th>Qty</th></tr></thead><tbody>${mr.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(STOCK[r.s].n)}</td><td>${fr(r.len)}</td><td>${esc(r.cut)}</td><td>${r.n}</td></tr>`).join('')}</tbody></table></div>`:'')+`</div>`}).join('')+
-    `<p class="hint">Sizes in inches, outside of duct. ${esc(STD_NOTE)} © 2026 TDS Fabrication LLC</p>`;
+    `<p class="hint">Sizes in inches, outside of duct. ${esc(STD_NOTE)} ${COPY}</p>`;
 }
 function jobText(){
   return `QUOTE REQUEST - ${job.name||'untitled job'}\n`+jobRows().map(([a,b])=>`${a}: ${b}`).join('\n')+(job.notes?`\nNotes: ${job.notes}`:'')+'\n\n'+
@@ -946,7 +946,8 @@ function jobText(){
       return `${i+1}. ${pName(p,i)} (${T[p.type].name})\n`+pieceRows(p).map(([a,b])=>`   ${a}: ${b}`).join('\n')+
         (g&&g.members.length?'\n   Cut list:\n'+memberRows(g,p.qty).map(r=>`     ${r.n} x ${STOCK[r.s].n} @ ${fr(r.len)} (${r.name}, ${r.cut})`).join('\n'):'')}).join('\n\n')+'\n\nSizes in inches.';
 }
-const jobFile=()=>JSON.stringify({tdsFieldPrep:1,saved:new Date().toISOString(),job:Object.assign({},job,{sel:0})},null,1);
+const OWNER='TDS Fabrication LLC', COPY='© 2026 TDS Fabrication LLC. All rights reserved.';
+const jobFile=()=>JSON.stringify({tdsFieldPrep:1,owner:OWNER,copyright:COPY,saved:new Date().toISOString(),job:Object.assign({},job,{sel:0})},null,1);
 const fileBase=()=>(job.name||'field-prep-job').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,40)||'job';
 
 // ---------- saving files ----------
@@ -975,7 +976,7 @@ async function sendMail(e){
 <h2 style="margin:16px 0 6px">${esc(job.name||'Untitled job')}</h2><p>${jobRows().map(([a,b])=>`${a}: <b>${esc(b)}</b>`).join('<br>')}</p>${job.notes?`<p><b>Job notes:</b> ${esc(job.notes)}</p>`:''}
 ${runImg?'<h3>Duct run, assembled</h3><p><img src="cid:attrun" alt="Duct run" width="600"></p>':''}
 ${job.pieces.map((p,i)=>`<h3 style="margin:18px 0 6px;border-left:6px solid #ff6b1a;padding-left:8px">${esc(pName(p,i))} &times;${p.qty}</h3>${imgs[i]?`<p><img src="cid:att${i}" alt="3D view" width="480"></p>`:''}<table style="border-collapse:collapse;font-size:13px">${pieceRows(p).map(([a,b])=>`<tr><td style="${cell};background:#f1f2f3"><b>${esc(a)}</b></td><td style="${cell}">${esc(b)}</td></tr>`).join('')}</table>`).join('')}
-<p>The job file is attached. Open it in Field Prep Shop to make the cut files.</p><p style="color:#666;font-size:12px">Sizes in inches. © 2026 TDS Fabrication LLC</p></div>`;
+<p>The job file is attached. Open it in Field Prep Shop to make the cut files.</p><p style="color:#666;font-size:12px">Sizes in inches. ${COPY}</p></div>`;
     const att=[];
     if(runImg)att.push({content:runImg.split(',')[1],filename:'duct-run.png',mimeType:'image/png',inline:true,contentId:'attrun'});
     imgs.forEach((u,i)=>{if(u)att.push({content:u.split(',')[1],filename:`piece-${i+1}.png`,mimeType:'image/png',inline:true,contentId:`att${i}`})});
@@ -1101,7 +1102,7 @@ function pieceFlats(p,pi){
 }
 function dxf(f,withBends){
   const n=v=>(Math.round(v*1e5)/1e5).toString();
-  const L=['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','9','$INSUNITS','70','1','9','$MEASUREMENT','70','0','0','ENDSEC',
+  const L=['999','(c) 2026 TDS Fabrication LLC. All rights reserved. TDS Field Prep cut file.','0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','9','$INSUNITS','70','1','9','$MEASUREMENT','70','0','0','ENDSEC',
     '0','SECTION','2','TABLES','0','TABLE','2','LAYER','70','2','0','LAYER','2','CUT','70','0','62','1','6','CONTINUOUS','0','LAYER','2','BEND','70','0','62','5','6','CONTINUOUS','0','ENDTAB','0','ENDSEC',
     '0','SECTION','2','ENTITIES'];
   for(const poly of f.polys)for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length];

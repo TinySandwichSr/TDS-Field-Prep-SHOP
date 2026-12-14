@@ -44,6 +44,8 @@ def page(edition):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{title}</title>
+<meta name="author" content="TDS Fabrication LLC">
+<meta name="copyright" content="© 2026 TDS Fabrication LLC. All rights reserved.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
