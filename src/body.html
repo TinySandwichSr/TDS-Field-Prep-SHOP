@@ -75,7 +75,7 @@
   <div class="btns"><button id="impFile" class="pri">Open job file</button><button id="impPaste">Paste job</button><input type="file" id="impInput" accept=".json,.tdsjob,application/json,text/plain" hidden></div>
   <p class="hint" id="impMsg"></p>
   <h2>Plasma files</h2>
-  <p class="hint">Flat patterns with seam and end allowances, closed outlines in inches. Tap one to save its DXF, then open it in TDS Plasma.</p>
+  <p class="hint">Flat patterns with seam and end allowances, in inches. Red is the cut line, blue dashes are bends. Tap a pattern to check it large with its sizes, then save its DXF for TDS Plasma.</p>
   <label class="chk"><input type="checkbox" id="bendLayer"> Put bend lines on a BEND layer (the plasma post skips open lines)</label>
   <div class="btns flatbtns" id="dxfBtns"></div>
   <div class="btns"><button id="dxfAll" class="pri">Save all DXFs</button></div>
@@ -183,6 +183,9 @@
 <div class="btns" id="exBtns"><button data-ex="commercial">Commercial: office RTU supply</button><button data-ex="residential">Residential: basement furnace</button></div>
 <div class="btns"><button id="jobImp">Open a job file</button><button id="jobsClose">Cancel</button><input type="file" id="jobImpInput" accept=".json,.tdsjob,application/json,text/plain" hidden></div></dialog>
 
+<!--#SHOP--><dialog id="flatDlg" class="flatdlg"><h2 style="margin-top:4px" id="flatT"></h2><p class="hint" id="flatInfo"></p>
+<div id="flatBox"></div><p class="hint"><span style="color:#b91c1c;font-weight:700">Red</span> = cut line (includes seam and end allowances) · <span style="color:#2563eb;font-weight:700">Blue dashes</span> = bend</p>
+<div class="btns"><button id="flatPrev">‹ Previous</button><button id="flatNext">Next ›</button><button id="flatSave" class="pri">Save DXF</button><button id="flatClose">Close</button></div><p class="hint" id="flatMsg"></p></dialog><!--#END-->
 <dialog id="pasteDlg"><h2 style="margin-top:4px">Paste job</h2>
 <textarea id="pasteTxt"></textarea>
 <div class="btns"><button id="pasteOk" class="pri">Load</button><button id="pasteClose">Close</button></div></dialog>
