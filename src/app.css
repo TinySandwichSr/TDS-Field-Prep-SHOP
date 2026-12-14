@@ -40,3 +40,21 @@ fieldset.tap{margin:8px 0}
 fieldset.tap button{margin-top:8px}
 #ed .btns button{flex:1 1 auto}
 @media(min-width:861px){section.view{position:sticky;top:0;align-self:start}}
+.abar{position:absolute;left:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;z-index:4}
+.abar button{background:rgba(255,255,255,.92);color:#0b1a12;border:1px solid #9bb5a6}
+.abar button.pri{background:var(--em);color:#000;border-color:var(--em)}
+.abar button[aria-pressed=true]{background:#ff6b1a;color:#fff;border-color:#ff6b1a}
+.abar button:disabled{opacity:.5}
+.tapHint{top:auto;bottom:62px;transition:background .2s}
+.tapHint.on{background:#ff6b1a;color:#000;font-weight:600;white-space:normal;text-align:center;max-width:90%}
+#view.holing canvas{cursor:crosshair}
+#pop{position:absolute;z-index:5;right:10px;top:60px;width:min(300px,calc(100% - 20px));background:var(--bg);color:var(--ink);border:2px solid var(--em);border-radius:12px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.3);max-height:calc(100% - 130px);overflow:auto}
+#pop .sh{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#pop .shf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 8px}
+#pop label{margin-top:6px}
+#addDlg{max-width:760px}
+#addDlg h3{margin:14px 0 6px;font:italic 800 20px/1.1 "Barlow Condensed",Barlow,sans-serif;text-transform:uppercase}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:8px}
+.tgrid button{text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px}
+.tgrid small{font-weight:400;opacity:.8;font-size:13px}
+@media(max-width:480px){.abar{left:6px;right:6px;gap:4px}.abar button{padding:7px 9px;font-size:14px}}
