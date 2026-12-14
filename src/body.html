@@ -60,7 +60,7 @@
   <div class="noprint">
     <h2>Send for quote</h2>
     <p class="hint">Sends this print, a picture of every piece and the job file to TDS from your Gmail.</p>
-    <form id="mailF" class="btns" style="margin-top:0"><input id="mailTo" type="email" inputmode="email" autocomplete="email" placeholder="shop@example.com" aria-label="Send to" required style="flex:1 1 220px;width:auto"><button class="pri" id="mailBtn">Email to TDS</button></form>
+    <form id="mailF" class="btns" style="margin-top:0"><input id="mailTo" type="email" inputmode="email" autocomplete="email" placeholder="admin@tdsfab.com" aria-label="Send to" required style="flex:1 1 220px;width:auto"><button class="pri" id="mailBtn">Email to TDS</button></form>
     <p class="hint" id="mailMsg" role="status"></p>
     <div class="btns"><button id="printBtn">Print or save PDF</button><button id="shareBtn">Share</button><button id="dlJob">Save job file</button><a class="go" href="#build" style="margin-top:0">← Back to build</a></div>
   </div>
@@ -89,10 +89,12 @@
   <p class="hint">Rough numbers from the flat sizes. Set your rates under Shop settings.</p>
   <table class="qt" id="quote"><thead><tr><th>Gauge</th><th>Sheet area</th><th>Weight</th><th>Material</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
   <details class="more"><summary>Shop settings</summary>
+  <p class="hint">Starts on common industry numbers (inches). Change any of them to match your machines; Reset puts the standard numbers back.</p>
   <fieldset><legend>Seams</legend>
     <div class="row"><div><label for="s_pocket">Pittsburgh pocket</label><input id="s_pocket" inputmode="decimal"></div>
     <div><label for="s_flange">Pittsburgh flange</label><input id="s_flange" inputmode="decimal"></div></div>
     <label for="s_gore">Gore joint (each edge)</label><input id="s_gore" inputmode="decimal">
+    <p class="hint">Standard 5/16 Pittsburgh (24 ga and lighter): pocket 13/16 (2 × lock + 3/16), flange 1/4. Gore: 1/4 grooved seam, 3/8 each edge.</p>
   </fieldset>
   <fieldset><legend>End allowances (each end)</legend>
     <div class="row3"><div><label for="s_sd">S and drive</label><input id="s_sd" inputmode="decimal"></div>
@@ -109,7 +111,7 @@
     <div id="rateBox"></div>
   </fieldset>
   <p class="hint">Set these to your shop's numbers. They stay on this device.</p>
-  <button id="sReset">Reset to defaults</button>
+  <button id="sReset">Reset to standard</button>
   </details>
   <a class="go" href="#build">← Back to build</a>
 </section>

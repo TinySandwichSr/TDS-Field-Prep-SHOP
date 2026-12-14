@@ -351,6 +351,7 @@ const GROUPS=['Duct','Fittings and unions','Flat and bent','Racks, stands and ha
 const RUN_TYPES=TYPES.filter(k=>T[k].grp==='Duct'||T[k].grp==='Fittings and unions');
 
 // ---------- job state ----------
+const QUOTE_TO='admin@tdsfab.com'; // where Send for quote goes by default
 let store={job:null,jobs:[],mailTo:'',prof:null};
 try{store=Object.assign(store,JSON.parse(localStorage.getItem(LS)||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem(LS,JSON.stringify(store))}catch(e){}};
@@ -1033,9 +1034,11 @@ async function readFileInput(el,cb){const f=el.files[0];if(!f)return;try{cb(clea
 
 //#SHOP
 // ---------- flat patterns (SHOP only) ----------
-const PROF_D={pocket:1,flange:0.25,gore:0.375,sd:0.5,tdc:1.375,crimp:0,bd:0.0625,scrap:15,labor:25,steel:1.25};
+// industry-standard defaults: Pittsburgh pocket = 2 x lock + 3/16 for a 5/16 lock (24 ga and lighter), flange just under the lock width
+const PROF_D={pocket:0.8125,flange:0.25,gore:0.375,sd:0.5,tdc:1.375,crimp:0,bd:0.0625,scrap:15,labor:25,steel:1.25};
 const RATE_D={'26 ga galv':1.6,'24 ga galv':1.9,'22 ga galv':2.3,'20 ga galv':2.7,'18 ga galv':3.4,'16 ga galv':4.2,'Aluminum .040':3.5,'Aluminum .063':5.2,'Stainless 22 ga':7.5,'Other (see notes)':2};
-let prof=Object.assign({},PROF_D,store.prof||{});prof.rate=Object.assign({},RATE_D,(store.prof||{}).rate||{});
+let prof=Object.assign({},PROF_D,store.prof||{});if(store.prof&&store.prof.pocket===1)prof.pocket=PROF_D.pocket; // old placeholder
+prof.rate=Object.assign({},RATE_D,(store.prof||{}).rate||{});
 function unfold(b,t){
   // lay a ruled strip flat, triangle by triangle, keeping every 3D edge length
   const n=b.length,B=[[0,0]],Tt=[[0,dist(b[0],t[0])]];
@@ -1250,7 +1253,7 @@ function init(){
   $('pasteClose').addEventListener('click',()=>$('pasteDlg').close());
   $('pasteOk').addEventListener('click',()=>{try{loadJob(cleanJob(JSON.parse($('pasteTxt').value)));$('pasteDlg').close();route()}catch(e){$('pasteOk').textContent='Not a job file'}});
   // print / send
-  $('mailTo').value=store.mailTo||'';
+  $('mailTo').value=store.mailTo||QUOTE_TO;
   $('mailF').addEventListener('submit',sendMail);
   $('printBtn').addEventListener('click',()=>print());
   $('shareBtn').addEventListener('click',share);
