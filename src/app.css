@@ -70,3 +70,4 @@ fieldset.tap button{margin-top:8px}
 #placeBar button{background:#22c55e;color:#000;border:0;white-space:nowrap}
 #placeBar:not([hidden])~.tapHint{display:none}
 @media(max-width:480px){#placeBar{font-size:14px;bottom:56px}}
+#pop .jgrid{grid-template-columns:1fr 1fr 1fr}#pop .jgrid button.pri{background:#22c55e;color:#000;border-color:#22c55e}@media(max-width:480px){#pop .jgrid{grid-template-columns:1fr 1fr}#pop .jgrid .pri{grid-column:1/-1}}
