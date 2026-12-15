@@ -124,3 +124,4 @@ fieldset.tap button{margin-top:8px}
 .flatdlg{width:min(1000px,96vw);max-width:96vw}#flatBox{background:#f6f8f9;border:1px solid #e1e6e9;border-radius:10px;padding:6px}
 #flatBox svg{width:100%;height:min(62vh,640px);display:block}
 /*#END*/
+.aterm .capb{min-height:30px;padding:2px 10px;font-size:13px;margin-left:6px;vertical-align:middle}
