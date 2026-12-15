@@ -150,6 +150,36 @@ T.rect={name:'Straight duct',grp:'Duct',ends:'rect',taps:1,split:[[1,'1 piece (f
   gauge:p=>rectGauge(Math.max(p.W,p.H)),
   dims:p=>[['Size',`${fr(p.W)} × ${fr(p.H)}`],['Length',fr(p.L)]],
   inherit:(p,s)=>{if(s.w){p.W=s.w;p.H=s.h}}};
+// a plenum: the box on the unit. Bottom = the unit's opening, closed top built in, trunk takes off a side
+const faceStrip=(loop,name)=>{const c=loop.reduce((a,v)=>vadd(a,vmul(v,1/loop.length)),[0,0,0]);return {name,b:loop,t:loop.map(v=>lerp(c,v,0.002)),closed:true,seams:[],noFlat:1}};
+const PAN_F=1; // slip-on cap / closed top flange, in.
+const TDC_F=1.375; // TDC flange stands out this far
+// flat blank for a pan (a flat panel with its edges turned 90°), inside size w × h, flange f, notched corners
+function panBlank(name,w,h,f,qty=1){const W=w+2*f,H=h+2*f;
+  return {name,qty,outline:[[f,0],[W-f,0],[W-f,f],[W,f],[W,H-f],[W-f,H-f],[W-f,H],[f,H],[f,H-f],[0,H-f],[0,f],[f,f]],circles:[],
+    bends:[[[f,f],[W-f,f]],[[W-f,f],[W-f,H-f]],[[W-f,H-f],[f,H-f]],[[f,H-f],[f,f]]],btxt:`Notch the corners, then 90° on all four sides at ${fr(f)} from the edge`}}
+const PLEN_FACES=[['top','Front'],['left','Left side'],['bottom','Back'],['right','Right side']];
+T.plenum={name:'Plenum',grp:'Duct',ends:'rect',taps:1,faces:PLEN_FACES,split:T.rect.split,dsplit:2,upright:1,
+  fields:[['kind','Type','supply',{sel:[['supply','Supply (on the unit outlet)'],['return','Return (on the unit inlet)']]}],
+    ['W','Unit opening width',20],['H','Unit opening depth',20],
+    ['L','Height',null,{auto:()=>24,hint:'Blank = 24 in. Go taller if there is a coil to clear or the trunk is big.'}],
+    ['top','Top','closed',{sel:[['closed','Closed top (built in)'],['open','Open top (duct goes straight up)']]}]],
+  init(p){p.taps=[{face:'top',shape:'rect',d:6,w:8,h:16,at:24-4-2,off:0,col:1,thru:0}]},
+  noOut:q=>q.top!=='open',
+  geom(p){const b=rectLoop(0,p.W,p.H),t=rectLoop(p.L,p.W,p.H),closed=p.top!=='open',e=0.125;
+    const o=G({ports:{in:port([0,0,0],[1,0,0],{w:p.W,h:p.H}),out:port([p.L,0,0],[1,0,0],{w:p.W,h:p.H})}});
+    o.parts.push({name:'plenum',b,t,closed:true,seams:SEAMS_RECT[p.split],creases:new Set([0,1,2,3]),allow:{b:'end',t:closed?null:'end'}});
+    if(closed){o.parts.push({name:'top flange',noFlat:1,b:rectLoop(p.L-PAN_F,p.W+e,p.H+e),t:rectLoop(p.L+0.01,p.W+e,p.H+e),closed:true,seams:[],creases:new Set([0,1,2,3])},faceStrip(rectLoop(p.L+0.01,p.W+e,p.H+e),'closed top'));
+      o.flatPlates=[panBlank('closed top',p.W+e,p.H+e,PAN_F)]}
+    const k=p.kind==='return'?'Return':'Supply';
+    o.tags.push([`${k} plenum ${fr(p.W)} × ${fr(p.H)}`,[0,0,p.H/2+2]],[`${fr(p.L)} tall`,[p.L/2,-p.W/2-3,-p.H/2]]);if(closed)o.tags.push(['Closed top',[p.L+1.5,0,0]]);
+    if(!(p.taps||[]).length&&closed)o.warn.push('The top is closed and there is no takeoff, so the air has nowhere to go. Add a hole for the trunk, or open the top.');
+    if(p.L>60)o.warn.push('Over 60 in tall. Split it into two pieces.');
+    rectTaps(p,b,t,p.L,o);
+    if(closed)(p.taps||[]).forEach((tp,i)=>{const along=tp.shape==='round'?tp.d/2:tp.w/2;if(tp.at+along>p.L-PAN_F-0.25&&tp.at+along<=p.L-1+1e-9)o.warn.push(`Tap ${i+1} runs under the closed top's ${fr(PAN_F)} in. flange. Keep it ${fr(PAN_F+0.25)} below the top.`)});
+    return o},
+  gauge:p=>rectGauge(Math.max(p.W,p.H)),
+  dims:p=>[['Size',`${p.kind==='return'?'Return':'Supply'}, ${fr(p.W)} × ${fr(p.H)} unit opening`],['Height',fr(p.L)],['Top',p.top==='open'?'Open (duct goes up)':`Closed, ${fr(PAN_F)} in. flange cap screwed on`]]};
 T.trans={name:'Transition',grp:'Duct',ends:'rect',taps:1,split:T.rect.split,dsplit:4,
   fields:[['W1','Inlet width',20],['H1','Inlet height',12],['W2','Outlet width',12],['H2','Outlet height',8],
     ['flat','Line up','center',{sel:[['center','Centered'],['top','Flat on top'],['bottom','Flat on bottom'],['left','Flat on left'],['right','Flat on right'],['custom','Custom offsets']]}],
@@ -170,7 +200,7 @@ function transAng(W1,H1,W2,H2,oy,oz,L){return Math.atan2(transSl(W1,H1,W2,H2,oy,
 function stdTransLen(q){const [oy,oz]=transOff(q);return Math.max(6,Math.ceil(transSl(q.W1,q.H1,q.W2,q.H2,oy,oz)/Math.tan(30*D2R)))}
 T.elbow={name:'Radius elbow',grp:'Duct',ends:'rect',turn:1,
   fields:[['W','Width (in the turn)',12],['H','Height',8],['A','Angle',90,{deg:1}],['R','Throat radius',null,{auto:q=>q.W,hint:'Blank = standard: throat equals the width (centerline 1.5 × width)'}]],
-  geom(p){const n=Math.max(6,Math.round(p.A/4)),zi=-p.H/2,zo=p.H/2,Ro=p.R+p.W,mid=(p.R+Ro)/2,a=p.A*D2R;
+  geom(p){const n=Math.max(6,Math.round(Math.min(180,Math.max(0,p.A))/4)),zi=-p.H/2,zo=p.H/2,Ro=p.R+p.W,mid=(p.R+Ro)/2,a=p.A*D2R;
     const o=G({ports:{in:port([0,-mid,0],[1,0,0],{w:p.W,h:p.H}),out:port([mid*Math.sin(a),-mid*Math.cos(a),0],[Math.cos(a),Math.sin(a),0],{w:p.W,h:p.H})}});
     o.parts.push({name:'cheek',b:arc(p.R,p.A,zo,n),t:arc(Ro,p.A,zo,n),closed:false,allow:{b:'flange',t:'flange',s0:'end',s1:'end'}},
       {name:'cheek',b:arc(Ro,p.A,zi,n),t:arc(p.R,p.A,zi,n),closed:false,allow:{b:'flange',t:'flange',s0:'end',s1:'end'}},
@@ -210,7 +240,7 @@ T.pipe={name:'Round pipe',grp:'Duct',ends:'round',taps:1,split:[[1,'1 piece'],[2
   inherit:(p,s)=>{if(s.d)p.D=s.d}};
 T.relbow={name:'Round elbow',grp:'Duct',ends:'round',turn:1,
   fields:[['D','Diameter',8],['A','Angle',90,{deg:1}],['Rc','Centerline radius',null,{auto:q=>1.5*q.D,hint:'Blank = standard 1.5 × diameter'}],['n','Gores',null,{int:1,auto:q=>q.A<=22.5?2:q.A<=45?3:q.A<=67.5?4:5,hint:'Blank = standard for the angle (5 for a 90)'}]],
-  geom(p){const n=Math.max(2,Math.round(p.n)),dl=p.A*D2R/(2*(n-1)),r=p.D/2,O=[0,p.Rc,0],Z=[0,0,1];
+  geom(p){const n=Math.max(2,Math.min(12,Math.round(p.n))),dl=p.A*D2R/(2*(n-1)),r=p.D/2,O=[0,p.Rc,0],Z=[0,0,1];
     const Tg=a=>[Math.cos(a),Math.sin(a),0],Nr=a=>[-Math.sin(a),Math.cos(a),0];
     const cutA=[0];for(let k=0;k<n-1;k++)cutA.push((2*k+1)*dl);cutA.push(p.A*D2R);
     const o=G({});let S=[0,0,0];
@@ -221,7 +251,7 @@ T.relbow={name:'Round elbow',grp:'Duct',ends:'round',turn:1,
       o.parts.push({name:k===0||k===n-1?'end gore':'gore',roll:1,b,t,closed:true,seams:[0],allow:{b:k===0?'end':'gore',t:k===n-1?'end':'gore'}});
       S=vadd(S,vmul(Dk,hit(S,cutA[k+1])));}
     o.ports={in:port([0,0,0],[1,0,0],{d:p.D}),out:port(S,Tg(p.A*D2R),{d:p.D})};
-    if(p.Rc<p.D/2+0.5)o.warn.push('Centerline radius is too tight for this diameter.');
+    if(p.Rc<p.D/2+0.5)o.warn.push('Centerline radius is too tight for this diameter.');if(p.n>12)o.warn.push('12 gores is the most the app draws. Standard is 5 for a 90.');
     const a=p.A*D2R/2;o.tags.push([`${fr(p.D)} dia`,[0,0,r+2]],[`${fr(p.A)}° · ${n} gores`,[p.Rc*Math.sin(a),p.Rc-p.Rc*Math.cos(a),r+2]]);return o},
   gauge:p=>roundGauge(p.D),
   dims:p=>[['Diameter',fr(p.D)],['Angle',fr(p.A)+'°'],['Centerline radius',fr(p.Rc)],['Gores',String(Math.round(p.n))]],
@@ -250,6 +280,33 @@ T.union={name:'Coupling / joint',grp:'Fittings and unions',
   gauge:p=>T.union.isRound(p)?roundGauge(p.D):rectGauge(Math.max(p.W,p.H)),
   dims:p=>[['Type',selName('union','style',p.style)],T.union.isRound(p)?['Size',fr(p.D)+' dia']:['Size',`${fr(p.W)} × ${fr(p.H)}`],['Length',fr(p.L)]],
   inherit:(p,s)=>{if(s.d){p.D=s.d;p.style='slip'}else if(s.w){p.W=s.w;p.H=s.h;p.style='tdc'}}};
+// an end cap that closes the end of a duct or pipe: pick it, or tap Cap this end on the duct
+T.cap={name:'End cap',grp:'Fittings and unions',noOut:()=>true,
+  fields:[['shape','Fits','rect',{sel:[['rect','Rectangular duct'],['round','Round pipe']]}],
+    ['style','Type','pan',{sel:[['pan','Slip-on cap, 1 in. flange (screw on)'],['tdc','TDC blank-off (bolts to the flange)']]}],
+    ['W','Duct width',12],['H','Duct height',8],['D','Pipe diameter',8]],
+  hide:p=>p.shape==='round'?['W','H','style']:['D'],
+  geom(p){const o=G({}),e=0.125,rd=p.shape==='round';
+    if(rd){const d=p.D+e;
+      o.parts.push({name:'cap band',roll:1,b:circLoop(-PAN_F,d),t:circLoop(0.01,d),closed:true,seams:[0],allow:{}},faceStrip(circLoop(0.01,d),'cap'));
+      o.flatPlates=[{name:'cap disc',qty:1,outline:Array.from({length:96},(_,i)=>{const a=2*Math.PI*i/96,r=d/2+0.25;return [r*Math.cos(a),r*Math.sin(a)]}),circles:[],bends:[],btxt:'Turn a 1/4 in. edge over the band'}];
+      o.ports={in:port([0,0,0],[1,0,0],{d:p.D}),out:port([0.05,0,0],[1,0,0],{d:p.D})};
+      o.tags.push([`End cap ${fr(p.D)} dia`,[0,0,p.D/2+2]])}
+    else if(p.style==='tdc'){const w=p.W+2*TDC_F,h=p.H+2*TDC_F,hr=7/32,ins=11/16;
+      o.parts.push(faceStrip(rectLoop(0.01,w,h),'blank-off'));
+      o.flatPlates=[{name:'TDC blank-off',qty:1,outline:[[0,0],[w,0],[w,h],[0,h]],circles:[[ins,ins,hr],[w-ins,ins,hr],[w-ins,h-ins,hr],[ins,h-ins,hr]],bends:[],btxt:'No bends. Bolt holes at the TDC corners'}];
+      o.ports={in:port([0,0,0],[1,0,0],{w:p.W,h:p.H}),out:port([0.05,0,0],[1,0,0],{w:p.W,h:p.H})};
+      o.tags.push([`TDC blank-off ${fr(p.W)} × ${fr(p.H)}`,[0,0,h/2+2]])}
+    else{const w=p.W+e,h=p.H+e;
+      o.parts.push({name:'cap flange',noFlat:1,b:rectLoop(-PAN_F,w,h),t:rectLoop(0.01,w,h),closed:true,seams:[],creases:new Set([0,1,2,3])},faceStrip(rectLoop(0.01,w,h),'cap'));
+      o.flatPlates=[panBlank('end cap',w,h,PAN_F)];
+      o.ports={in:port([0,0,0],[1,0,0],{w:p.W,h:p.H}),out:port([0.05,0,0],[1,0,0],{w:p.W,h:p.H})};
+      o.tags.push([`End cap ${fr(p.W)} × ${fr(p.H)}`,[0,0,p.H/2+2]])}
+    return o},
+  gauge:p=>p.shape==='round'?roundGauge(p.D):rectGauge(Math.max(p.W,p.H)),
+  dims:p=>p.shape==='round'?[['Size',`${fr(p.D)} dia end cap`],['Type',`Slip-on, ${fr(PAN_F)} in. band`]]
+    :[['Size',`${fr(p.W)} × ${fr(p.H)} ${p.style==='tdc'?'blank-off':'end cap'}`],['Type',selName('cap','style',p.style)]],
+  inherit:(p,s)=>{if(s.d){p.shape='round';p.D=s.d}else if(s.w){p.shape='rect';p.W=s.w;p.H=s.h}}};
 // a flat sheet with cutouts placed from the lower left corner
 const CUT_SHAPES=[['round','Round hole'],['rect','Square / rect'],['slot','Slot']];
 function newCut(p){return {shape:'round',d:4,w:6,h:4,x:(p&&p.W/2)||6,y:(p&&p.H/2)||6}}
@@ -308,17 +365,17 @@ T.stand={name:'Equipment stand',grp:'Racks, stands and hangers',frame:1,
   dims:p=>[['Size',`${fr(p.W)} W × ${fr(p.D)} D × ${fr(p.H)} H`],['Stock',STOCK[p.stock].n],['Bracing',selName('stand','brace',p.brace)],['Feet',selName('stand','feet',p.feet)]]};
 T.bracket={name:'Wall rack / bracket',grp:'Racks, stands and hangers',frame:1,
   fields:[['D','Arm (out from wall)',24],['H','Leg (down the wall)',18],['n','Brackets',2,{int:1}],['sp','Spacing',36,{hint:'Center to center'}],['stock','Stock','ang15',{sel:FRAME_STOCK}],['brace','Diagonal brace','yes',{sel:[['yes','Yes'],['no','No']]}],['rails','Shelf rails across','no',{sel:[['no','No'],['yes','Yes, 2 rails']]}]],
-  geom(p){const s=STOCK[p.stock],a=s.a,o=G({}),n=Math.max(1,Math.round(p.n)),y0=-(n-1)*p.sp/2;
+  geom(p){const s=STOCK[p.stock],a=s.a,o=G({}),n=Math.max(1,Math.min(40,Math.round(p.n))),y0=-(n-1)*p.sp/2;
     for(let i=0;i<n;i++){const y=y0+i*p.sp;
       o.members.push(Mb(p.stock,[a/2,y,0],[a/2,y,p.H-a],[1,0,0],'Wall leg',p.H-a),Mb(p.stock,[0,y,p.H-a/2],[p.D,y,p.H-a/2],[0,0,1],'Arm',p.D));
       if(p.brace==='yes'){const x1=a,z1=a,x2=p.D*0.8,z2=p.H-a,L=Math.hypot(x2-x1,z2-z1),ang=Math.atan2(z2-z1,x2-x1)/D2R;
         o.members.push(Mb(p.stock,[x1,y,z1],[x2,y,z2],[0,1,0],'Brace',L,`${ang.toFixed(0)}° / ${(90-ang).toFixed(0)}°`))}}
     if(p.rails==='yes'&&n>1)for(const x of [a*1.5,p.D-a])o.members.push(Mb(p.stock,[x,y0-a,p.H+a/2],[x,-y0+a,p.H+a/2],[0,0,1],'Shelf rail',(n-1)*p.sp+2*a));
-    o.tags.push([`${fr(p.D)} arm`,[p.D/2,y0,p.H+2]],[`${fr(p.H)} leg`,[-2,y0,p.H/2]]);if(n>1)o.tags.push([`${n} @ ${fr(p.sp)}`,[0,0,p.H+5]]);return o},
+    if(p.n>40)o.warn.push(`40 brackets is the most the app draws. Use quantity for more.`);o.tags.push([`${fr(p.D)} arm`,[p.D/2,y0,p.H+2]],[`${fr(p.H)} leg`,[-2,y0,p.H/2]]);if(n>1)o.tags.push([`${n} @ ${fr(p.sp)}`,[0,0,p.H+5]]);return o},
   dims:p=>[['Arm × leg',`${fr(p.D)} × ${fr(p.H)}`],['Brackets',`${Math.round(p.n)} at ${fr(p.sp)} centers`],['Stock',STOCK[p.stock].n],['Brace',p.brace==='yes'?'Yes':'No'],['Shelf rails',p.rails==='yes'?'Yes':'No']]};
 T.mount={name:'Mount frame / rails',grp:'Racks, stands and hangers',frame:1,
   fields:[['W','Length',48],['D','Width',30],['cross','Cross members',1,{int:1}],['H','Leg height',0,{hint:'0 = sits flat (sleepers or a unit frame)'}],['stock','Stock','ch3',{sel:FRAME_STOCK}]],
-  geom(p){const s=STOCK[p.stock],a=s.a,b=s.b,o=G({}),y=p.D/2-a/2,z=p.H+b/2,n=Math.max(0,Math.round(p.cross));
+  geom(p){const s=STOCK[p.stock],a=s.a,b=s.b,o=G({}),y=p.D/2-a/2,z=p.H+b/2,n=Math.max(0,Math.min(40,Math.round(p.cross)));if(p.cross>40)o.warn.push('40 cross members is the most the app draws.');
     for(const sy of [1,-1])o.members.push(Mb(p.stock,[-p.W/2,sy*y,z],[p.W/2,sy*y,z],[0,0,1],'Rail',p.W));
     for(let i=0;i<n+2;i++){const x=-p.W/2+a/2+(p.W-a)*i/(n+1);o.members.push(Mb(p.stock,[x,-y+a/2,z],[x,y-a/2,z],[0,0,1],i===0||i===n+1?'End':'Cross member',p.D-2*a))}
     if(p.H>0)for(const sx of [1,-1])for(const sy of [1,-1])o.members.push(Mb(p.stock,[sx*(p.W/2-a/2),sy*y,0],[sx*(p.W/2-a/2),sy*y,p.H],[sx,0,0],'Leg',p.H));
@@ -383,16 +440,26 @@ function airSize(cfm,s,lim,rate){const ok=t=>fpm(cfm,t)<=lim.t&&fric(cfm,t)<=rat
 const AIR_ONE=['rect','pipe','elbow','relbow','union']; // one size end to end, so a straight swap works
 const airName=(p,i)=>p.label?`${i+1}. ${p.label}`:pName(p,i);
 const portName=k=>k==='in'?'inlet':k==='out'?'outlet':'tap '+(+k.slice(1)+1);
-function airCalc(){
-  const A=job.air||newAir(),R={on:airOn(),pc:{},terms:[],caps:[],msgs:[],src:null,none:[],total:0};if(!R.on)return R;
+// a piece whose outlet is closed: an end cap, or a plenum with a closed top
+const closedOut=p=>{const d=T[p.type];if(!d||!d.noOut)return false;const {q,bad}=readPiece(p);return !bad.length&&!!d.noOut(q)};
+// which openings join which: mates, and pieces that follow each other in the list
+function runGraph(){
   const N={},list=[];let last=null;
   const link=(a,ak,b,bk)=>{if(a.link[ak]||b.link[bk])return;a.link[ak]={n:b,k:bk};b.link[bk]={n:a,k:ak}};
   job.pieces.forEach((p,i)=>{const {q,bad}=readPiece(p);if(bad.length)return;const g=T[p.type].geom(q);if(!g.ports)return;
-    const n={i,p,g,q,link:{},ports:['in','out']};(q.taps||[]).forEach((t,k)=>{if(!t.thru)n.ports.push('t'+k)});N[p.id]=n;list.push(n);
+    const shut=!!(T[p.type].noOut&&T[p.type].noOut(q)),n={i,p,g,q,link:{},ports:shut?['in']:['in','out']};(q.taps||[]).forEach((t,k)=>{if(!t.thru)n.ports.push('t'+k)});N[p.id]=n;list.push(n);
     if(p.at){const m=p.at.mate;if(m&&N[m.h])link(n,m.oe,N[m.h],m.he==='tap'?'t'+m.ti:m.he)}else if(last)link(n,'in',last,'out');
-    last=n});
+    last=shut?null:n});
+  const A=job.air||{},src=list.length?N[A.src]||list.find(n=>!n.link.in&&n.p.type!=='cap')||list[0]:null;
+  return {N,list,src}}
+// open duct ends on a piece that an end cap could close (not the end on the unit)
+function openEnds(i){const p=job.pieces[i];if(!p||!RUN_TYPES.includes(p.type)||p.type==='cap')return [];
+  const {list,src}=runGraph(),n=list.find(x=>x.i===i);if(!n)return [];return n.ports.filter(k=>(k==='in'||k==='out')&&!n.link[k]&&!(k==='in'&&n===src))}
+function airCalc(){
+  const A=job.air||newAir(),R={on:airOn(),pc:{},terms:[],caps:[],msgs:[],src:null,none:[],total:0};if(!R.on)return R;
+  const {N,list,src}=runGraph();
   if(!list.length)return R;
-  const src=N[A.src]||list.find(n=>!n.link.in)||list[0];R.src=src.i;
+  R.src=src.i;
   const entry=!src.link.in?'in':!src.link.out?'out':'in';
   const shapeOf=(n,k)=>{if(k==='in'||k==='out')return n.g.ports[k].shape;const t=n.q.taps[+k.slice(1)];return t.shape==='round'||n.p.type==='pipe'?{d:t.d}:{w:t.w,h:t.h}};
   const seen=new Set(),order=[];
@@ -407,9 +474,9 @@ function airCalc(){
   // split the unit's air
   const fixed=R.terms.filter(t=>t.ov!=null).reduce((s,t)=>s+t.ov,0),autos=R.terms.filter(t=>t.ov==null),W=autos.reduce((s,t)=>s+t.w,0);
   const rest=A.cfm-fixed;if(rest<-0.5)R.msgs.push(`The outlets you typed add up to ${Math.round(fixed)} CFM, more than the unit's ${Math.round(A.cfm)} CFM.`);
-  else if(!autos.length&&Math.abs(rest)>A.cfm*0.05)R.msgs.push(`The outlets add up to ${Math.round(fixed)} CFM; the unit is set to ${Math.round(A.cfm)} CFM.`);
+  else if(!autos.length&&R.terms.length&&Math.abs(rest)>A.cfm*0.05)R.msgs.push(`The outlets add up to ${Math.round(fixed)} CFM; the unit is set to ${Math.round(A.cfm)} CFM.`);
   R.terms.forEach(t=>{t.cfm=t.ov!=null?t.ov:W>0?Math.max(0,rest)*t.w/W:0});
-  R.terms.forEach(t=>{if(t.ov==null&&t.k==='out'&&!/^(pipe|relbow|union)$/.test(t.n.p.type)&&R.terms.length>2&&t.cfm>A.cfm*0.25)R.msgs.push(`${t.label} is open and takes ${Math.round(t.cfm)} CFM. If it gets an end cap, mark it Closed in the Airflow card.`)});
+  R.terms.forEach(t=>{if(t.ov==null&&t.k==='out'&&!/^(pipe|relbow|union)$/.test(t.n.p.type)&&R.terms.length>2&&t.cfm>A.cfm*0.25)R.msgs.push(`${t.label} is open and takes ${Math.round(t.cfm)} CFM. If it should be closed, pick it and tap Cap this end.`)});
   if(!R.terms.length)R.msgs.push('Every opening is closed off, so the air has nowhere to go. Open an outlet in the Airflow card.');
   R.total=R.terms.reduce((s,t)=>s+t.cfm,0);R.terms.sort((a,b)=>a.n.i-b.n.i||a.k.localeCompare(b.k));
   // a branch feeds one outlet; anything feeding two or more is trunk (Manual D)
@@ -417,7 +484,7 @@ function airCalc(){
     n.nt=n.terms.filter(t=>t.cfm>0).length+n.kids.reduce((s,c)=>s+c.nt,0);n.branch=n.nt<=1}
   const LIM=AIR_LIM[A.sys],rate=A.fr,kind=A.kind;
   R.terms.forEach(t=>{t.v=t.cfm>0?fpm(t.cfm,t.s):0;const lm=LIM[kind+'B'];t.lvl=t.v>lm.m?'bad':t.v>lm.t?'warn':'ok'});
-  order.forEach(n=>{const sh=[n.g.ports.in.shape,n.g.ports.out.shape],s=sh.reduce((a,b)=>areaOf(b)<areaOf(a)?b:a),cfm=n.cfm,lim=LIM[kind+(n.branch?'B':'T')];
+  order.forEach(n=>{if(n.p.type==='cap')return;const sh=[n.g.ports.in.shape,n.g.ports.out.shape],s=sh.reduce((a,b)=>areaOf(b)<areaOf(a)?b:a),cfm=n.cfm,lim=LIM[kind+(n.branch?'B':'T')];
     const o={cfm,s,v:cfm>0?fpm(cfm,s):0,f:cfm>0?fric(cfm,s):0,branch:n.branch,lim,lvl:'ok',why:'',fix:null};
     const role=`${A.sys==='res'?'residential':'commercial'} ${kind} ${n.branch?'branch':'trunk'}`;
     if(cfm<=0){o.lvl='none';o.why='No air: every opening past here is closed off.'}
@@ -452,6 +519,7 @@ function newPiece(type,from){
   if(d.taps)p.taps=[];
   if(d.cuts)p.cuts=[];
   if(type==='custom'){p.legs=PRESETS.zbar[1].map(x=>x.slice());p.preset=''}
+  if(d.init)d.init(p);
   if(from&&d.inherit){const s=outShape(from);if(s)d.inherit(p,s)}
   if(d.ends==='rect')p.ends=stdEnds(p);
   return p;
@@ -545,7 +613,7 @@ function runLayout(){
     const xfi=v=>{const r=vsub(v,W0.o),c=[vdot(r,W0.d),vdot(r,W0.l),vdot(r,W0.u)];let q=vadd(vadd(vmul(F.d,c[0]),vmul(F.l,c[1])),vmul(F.u,c[2]));if(roll)q=vrot(q,F.d,-roll);return vadd(q,F.o)};
     out.push({g,xf,xfi});
     const O=g.ports.out;const nd=vnorm(xd(O.dir));let nu=vnorm(xd(O.up));if(p.turn==='180')nu=vmul(nu,-1); // a right turn rolls the elbow over; keep the next piece right side up
-    W={o:xf(O.pos),d:nd,u:nu,l:vcross(nu,nd)};last=so;
+    W={o:xf(O.pos),d:nd,u:nu,l:vcross(nu,nd)};last=T[p.type].noOut&&T[p.type].noOut(q)?null:so;
   });
   return {out,side,msgs,fixes};
 }
@@ -670,7 +738,7 @@ function build(runOnly){
 }
 // green snap dots: open duct ends and hole collars you can mate the picked piece to
 function addSnapDots(out){
-  const ends=[];out.forEach((r,i)=>{if(!r||!r.xf||!r.g.ports)return;for(const k of ['in','out']){const pt=r.g.ports[k],s=pt.shape;ends.push({i,o:r.xf(pt.pos),rad:Math.max(1.5,(s.d||Math.max(s.w,s.h))*0.18)})}});
+  const ends=[];out.forEach((r,i)=>{if(!r||!r.xf||!r.g.ports)return;const shut=closedOut(job.pieces[i]);for(const k of ['in','out']){if(k==='out'&&shut)continue;const pt=r.g.ports[k],s=pt.shape;ends.push({i,o:r.xf(pt.pos),rad:Math.max(1.5,(s.d||Math.max(s.w,s.h))*0.18)})}});
   const mat=new THREE.MeshBasicMaterial({color:0x22c55e,depthTest:false,transparent:true,opacity:.9}),geo=new THREE.SphereGeometry(1,20,14);
   const dot=(o,rad,ud)=>{const m=new THREE.Mesh(geo,mat);m.position.copy(V(o));m.scale.setScalar(rad);m.renderOrder=10;m.userData=Object.assign({dot:1},ud);three.group.add(m)};
   ends.forEach(e=>{if(e.i===job.sel)return;if(ends.some(f=>f!==e&&f.i!==e.i&&dist(f.o,e.o)<0.3))return;dot(e.o,e.rad,{pi:e.i})});
@@ -685,17 +753,22 @@ function placeTags(){
 function zoom(f){if(!three)return;const c=three.cam,t=three.ctl?three.ctl.target:new THREE.Vector3();
   const d=c.position.clone().sub(t).multiplyScalar(f);if(three.ctl&&(d.length()<three.ctl.minDistance||d.length()>three.ctl.maxDistance))return;userMoved=true;c.position.copy(t).add(d)}
 // picture of one piece (or the whole run), for the print and the email
-function snapshot(p,W=900,H=620){
-  if(!three)return null;const {ren,cam,el}=three;
-  const keep=[cam.position.clone(),cam.aspect,three.ctl?three.ctl.target.clone():null,userMoved,showAll];
-  clearGroup();
-  if(p==='run'){showAll=true;build(true);three.tags.forEach(t=>t.el.remove());three.tags=[]}
-  else{const {q,bad}=readPiece(p);if(!bad.length){const g=pieceGeom(q);addPiece(three.group,g,v=>vadd(v,g.off),false)}}
-  ren.setPixelRatio(1);ren.setSize(W,H,false);cam.aspect=W/H;cam.updateProjectionMatrix();setView(p!=='run'&&p.type==='plate'?'top':'iso');three.grid.visible=false;ren.render(three.scene,cam);
-  const url=ren.domElement.toDataURL('image/png');three.grid.visible=true;
-  ren.setPixelRatio(Math.min(devicePixelRatio,2));showAll=keep[4];cam.position.copy(keep[0]);cam.aspect=keep[1];if(keep[2]){three.ctl.target.copy(keep[2]);cam.lookAt(keep[2])}userMoved=keep[3];
+// pictures for the print and the email: set the renderer up once, reuse the picture for pieces that look the same, rebuild the view once at the end
+function snapshots(list){
+  if(!three)return list.map(()=>null);const {ren,cam,el}=three;
+  const keep=[cam.position.clone(),cam.aspect,three.ctl?three.ctl.target.clone():null,userMoved,showAll],cache={},out=[];
+  ren.setPixelRatio(1);three.grid.visible=false;
+  for(const [p,W,H] of list){
+    const key=p==='run'?null:JSON.stringify(Object.assign({},p,{id:'',label:'',qty:0,note:'',at:null,gauge:''}))+W+'x'+H;
+    if(key&&cache[key]){out.push(cache[key]);continue}
+    clearGroup();
+    if(p==='run'){showAll=true;build(true);three.tags.forEach(t=>t.el.remove());three.tags=[]}
+    else{const {q,bad}=readPiece(p);if(!bad.length){const g=pieceGeom(q);addPiece(three.group,g,v=>vadd(v,g.off),false)}}
+    ren.setSize(W,H,false);cam.aspect=W/H;cam.updateProjectionMatrix();setView(p!=='run'&&p.type==='plate'?'top':'iso');ren.render(three.scene,cam);
+    const url=ren.domElement.toDataURL('image/png');if(key)cache[key]=url;out.push(url)}
+  three.grid.visible=true;ren.setPixelRatio(Math.min(devicePixelRatio,2));showAll=keep[4];cam.position.copy(keep[0]);cam.aspect=keep[1];if(keep[2]){three.ctl.target.copy(keep[2]);cam.lookAt(keep[2])}userMoved=keep[3];
   const w=el.clientWidth,h=el.clientHeight;if(w&&h){ren.setSize(w,h,false);cam.aspect=w/h}cam.updateProjectionMatrix();
-  build();return url;
+  build();return out;
 }
 // plain 2D drawing of a flat sheet with dimensions, for the print
 function sheetSvg(q){
@@ -741,7 +814,7 @@ function selectKeep(i){job.sel=i;renderEditor();update()}
 let sayT=0;function say(t){const h=$('hint');h.textContent=t;h.classList.add('on');clearTimeout(sayT);sayT=setTimeout(()=>{h.classList.remove('on');h.textContent=holeMode?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it'},3500)}
 function setHoleMode(on){holeMode=on;$('holeBtn').setAttribute('aria-pressed',on);$('view').classList.toggle('holing',on);
   $('hint').textContent=on?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it';if(on)closePop()}
-const HOLE_TYPES=['rect','trans','pipe','plate'];
+const HOLE_TYPES=['rect','plenum','trans','pipe','plate'];
 // ---------- move a part into place in the assembly ----------
 let moveMode=false;
 const HINT0='Drag to spin · pinch to zoom · tap a part to pick it';
@@ -764,7 +837,8 @@ function placeAt(P,nrm,hostPi,tapIx){
     if(host&&tapIx!=null&&pickXf[hostPi]&&hostPort(hostPi,'tap',tapIx,pickXf[hostPi])){mateTo(p,hostPi,'tap',tapIx);return}
     if(host&&!isSide(host)&&tapIx==null&&mateEnd(p,host,hostPi,P))return;
     if(host&&!isSide(host)&&pickXf[hostPi]){const a=dirAt(pickInv[hostPi](P));if(a!=null)r=a}
-    const o=vadd(P,vmul(nrm,half));pushUndo();p.at={x:s16(o[0]),y:s16(o[1]),z:s16(o[2]),r,top:0};
+    const up=T[p.type].upright,o=up?P:vadd(P,vmul(nrm,half));pushUndo();p.at={x:s16(o[0]),y:s16(o[1]),z:s16(o[2]),r,top:0};
+    if(up){p.at.d=[0,0,1];p.at.u=[-Math.cos(r*D2R),-Math.sin(r*D2R),0].map(v=>Math.round(v*1e9)/1e9)}
     setMoveMode(false);renderEditor();update();say('This piece now starts its own run. The pieces after it follow it.');return}
   if(p.type==='hanger'){
     if(!host||!['rect','pipe'].includes(host.type)||!pickXf[hostPi]){say('Tap a straight duct or round pipe to hang it on.');return}
@@ -819,7 +893,7 @@ function bestJoint(p,m,J,anyEnd){let best=null;for(const oe of anyEnd?[m.oe,m.oe
 function uprightSpin(p,m,J){let b=0,bv=-1;for(let sp=0;sp<4;sp++){const v=solveJoint(p,J,m.oe,sp).u[2]-sp*1e-4;if(v>bv){bv=v;b=sp}}return b}
 function fitJoint(p,m,J){if(m.oe!=='in'||!T[p.type].inherit)return;const s=Object.assign({},J.shape);if(s.w&&m.spin%2)[s.w,s.h]=[s.h,s.w];T[p.type].inherit(p,s)}
 function mateTo(p,hi,he,ti){const host=job.pieces[hi],J=hostPort(hi,he,ti,pickXf[hi]);if(!J)return;pushUndo();
-  const m={h:host.id,he,ti:ti||0,oe:he==='in'?'out':'in',spin:0};if(bestJoint(p,m,J,false)>0.07){m.spin=uprightSpin(p,m,J);fitJoint(p,m,J)}setJoint(p,m,J);
+  const m={h:host.id,he,ti:ti||0,oe:T[p.type].noOut||he!=='in'?'in':'out',spin:0};if(bestJoint(p,m,J,false)>0.07){m.spin=uprightSpin(p,m,J);fitJoint(p,m,J)}setJoint(p,m,J);
   setMoveMode(false);renderEditor();update();openRot();
   const off=jointScore(solveJoint(p,J,m.oe,m.spin),J)>0.07;
   say((he==='tap'?`Branched off tap ${(ti||0)+1} on ${pName(host,hi)}.`:`Mated to the ${he==='out'?'outlet':'inlet'} of ${pName(host,hi)}.`)+(off?' Sizes differ: see the standard fix under the part.':' Spin or flip it if it faces wrong.'))}
@@ -860,7 +934,7 @@ function renderPlace(){
    :`<p class="hint">Sits off to the side for now. Tap <b>Move / mate</b>, then tap where it goes${p.type==='hanger'?' on the duct':''}.</p><div class="btns"><button id="atMove" class="pri">Move / mate</button><button id="atRot">Rotate / align</button></div>`)}
 function addHoleAt(pi,pt){
   const p=job.pieces[pi];
-  if(!HOLE_TYPES.includes(p.type)){say('Holes go on straight duct, transitions, round pipe and flat sheets. Pick one of those.');return}
+  if(!HOLE_TYPES.includes(p.type)){say('Holes go on straight duct, plenums, transitions, round pipe and flat sheets. Pick one of those.');return}
   const {q,bad}=readPiece(p);if(bad.length){say('Fix that piece\'s sizes first.');return}
   pushUndo();
   if(p.type==='plate'){const c=newCut(q);c.x=Math.round(pt[0]*16)/16;c.y=Math.round(pt[1]*16)/16;p.cuts.push(c);finishHole(pi,'cut',p.cuts.length-1);return}
@@ -886,7 +960,7 @@ function renderPop(){
       <div class="rgrid"><button data-rot="turnL">⟲ Turn left</button><button data-rot="turnR">⟳ Turn right</button><button data-rot="tip">⤒ Tip 90°</button><button data-rot="roll">↻ ${elb?'Point elbow':'Roll 90°'}</button></div>
       <p class="hint">${!isSide(p)&&!p.at?(elb?'Point elbow swings it left, up, right or down. ':'')+'Turn and tip move the whole run this piece is on.':'Each tap turns it 90°.'}</p>`;$('pop').hidden=false;return}const p=job.pieces[pop.pi],x=pop.kind==='tap'?(p.taps||[])[pop.i]:(p.cuts||[])[pop.i];if(!x){closePop();return}
   const a=k=>`data-pk="${k}"`,rd=p.type==='pipe';let h;
-  if(pop.kind==='tap'){h=`<div class="sh"><b>Tap ${pop.i+1} · ${esc(FACES_R.find(f=>f[0]===x.face)[1])}</b><button id="popX">Done</button></div><div class="shf">`+
+  if(pop.kind==='tap'){h=`<div class="sh"><b>Tap ${pop.i+1} · ${esc((T[p.type].faces||FACES_R).find(f=>f[0]===x.face)[1])}</b><button id="popX">Done</button></div><div class="shf">`+
     (rd?'':`<div style="grid-column:1/-1"><label for="pp_shape">Shape</label><select id="pp_shape" ${a('shape')}>${opts([['round','Round'],['rect','Rectangular']],x.shape)}</select></div>`)+
     (x.shape==='round'||rd?inp('pp_d',a('d'),'Diameter',x.d):inp('pp_w',a('w'),'Along the run',x.w)+inp('pp_h',a('h'),'Across',x.h))+
     inp('pp_col',a('col'),'Collar',x.col)+(x.shape==='round'||rd?'<div></div>':'')+`<div style="grid-column:1/-1"><label for="pp_thru">Cut</label><select id="pp_thru" ${a('thru')}>${opts(THRU,String(x.thru?1:0))}</select></div>`+inp('pp_at',a('at'),'Center from inlet',x.at)+inp('pp_off',a('off'),'Off center',x.off,'text')+'</div>'}
@@ -902,13 +976,36 @@ function popInput(e){const k=e.target.dataset.pk;if(!k||!pop)return;const p=job.
 const undoStack=[];
 function pushUndo(){undoStack.push(JSON.stringify(job));if(undoStack.length>40)undoStack.shift();$('undoBtn').disabled=false}
 function undo(){const s=undoStack.pop();if(!s)return;try{const j=cleanJob(JSON.parse(s)),o=JSON.parse(s);j.id=o.id;j.sel=Math.min(o.sel||0,j.pieces.length-1);closePop();loadJob(j);say('Undone.')}catch(e){}$('undoBtn').disabled=!undoStack.length}
+// ---------- end caps and plenums, the easy way ----------
+function capEnd(i,k){const host=job.pieces[i];if(!host)return;
+  if(!pickXf[i]){showAll=true;store.view='run';update()}const J=pickXf[i]?hostPort(i,k,0,pickXf[i]):null;if(!J){say('Fix that piece\'s sizes first.');return}
+  pushUndo();const c=newPiece('cap');T.cap.inherit(c,Object.assign({},J.shape));if(host.ends==='tdc'&&!J.shape.d)c.style='tdc';
+  const m={h:host.id,he:k,ti:0,oe:'in',spin:0};bestJoint(c,m,J,false);setJoint(c,m,J);
+  if(job.air&&job.air.ends)delete job.air.ends[host.id+':'+k];
+  const at=k==='out'?i+1:job.pieces.length;job.pieces.splice(at,0,c);job.sel=at;renderEditor();update();
+  say(`Capped the ${k==='out'?'outlet':'inlet'} of ${pName(host,i)}: ${c.shape==='round'?fr(c.D)+' dia':fr(c.W)+' × '+fr(c.H)} ${c.style==='tdc'&&c.shape!=='round'?'TDC blank-off':'end cap'}.`)}
+const capHtml=i=>{const e=openEnds(i);if(!e.length)return '';const p=job.pieces[i];
+  return `<label>Open ${e.length>1?'ends':'end'}</label><p class="hint">${e.length>1?'Both ends are open.':`The ${e[0]==='out'?'outlet':'inlet'} is open.`} If the duct stops here, close it with an end cap sized to match.</p><div class="btns">${e.map(k=>`<button class="pri" data-capend="${k}">Cap the ${k==='out'?'outlet':'inlet'}</button>`).join('')}</div>`};
+// a plenum goes on the unit, first in the list, and the first run hooks onto its takeoff
+function addPlenum(){pushUndo();const p=newPiece('plenum');p.at={x:0,y:0,z:0,r:0,top:0,d:[0,0,1],u:[-1,0,0]};
+  const k=job.pieces.findIndex(x=>RUN_TYPES.includes(x.type)),r0=k>=0?job.pieces[k]:null;
+  const hook=r0&&!(r0.at&&r0.at.mate)&&!['plenum','cap'].includes(r0.type)&&!readPiece(r0).bad.length;
+  if(hook){const g=T[r0.type].geom(readPiece(r0).q),s=Object.assign({},g.ports.in.shape),t=p.taps[0];if(s.w&&(r0.turn==='90'||r0.turn==='270'))[s.w,s.h]=[s.h,s.w];
+    if(s.d){t.shape='round';t.d=s.d}else{t.shape='rect';t.w=s.h;t.h=s.w}
+    const across=s.d||s.w,along=s.d||s.h;if(across>p.W-2)p.W=Math.ceil(across+4);p.L=Math.max(24,Math.ceil(along+8));t.at=p.L-along/2-2;
+    if(job.air&&job.air.src===r0.id)job.air.src='';
+    r0.at={x:0,y:0,z:0,r:0,top:0,mate:{h:p.id,he:'tap',ti:0,oe:'in',spin:0}}}
+  else if(job.pieces.length){const xs=Object.values(pickXf).length?job.pieces.map((q,i)=>pickXf[i]?pickXf[i]([0,0,0])[0]:0):[0];p.at.x=Math.min(...xs)-p.W-24}
+  job.pieces.unshift(p);$('addDlg').close();job.sel=0;renderEditor();update();
+  if(hook){const J=pickXf[0]?hostPort(0,'tap',0,pickXf[0]):null;if(J){const m=r0.at.mate;bestJoint(r0,m,J,false);setJoint(r0,m,J)}renderEditor();update();resolveJoints()}
+  say(hook?`Plenum added on the unit, with ${pName(r0,k+1)} hooked to its takeoff. Set the unit's opening size. Undo if you did not want that.`:'Plenum added. Set the unit opening size, then add the trunk.')}
 // add-part picker
-const BLURB={rect:'Rectangular duct, W × H × length',trans:'Rectangle to rectangle, with offsets',elbow:'Rectangular radius elbow, any angle',s2r:'Rectangle to round',pipe:'Round pipe',relbow:'Gored round elbow',reducer:'Round to smaller round',union:'Couplings, draw bands, flex, TDC and S and drive joints',
+const BLURB={rect:'Rectangular duct, W × H × length',plenum:'Box on the furnace or unit: closed top, trunk takeoff',cap:'Closes the end of a duct or pipe, sized to match',trans:'Rectangle to rectangle, with offsets',elbow:'Rectangular radius elbow, any angle',s2r:'Rectangle to round',pipe:'Round pipe',relbow:'Gored round elbow',reducer:'Round to smaller round',union:'Couplings, draw bands, flex, TDC and S and drive joints',
   plate:'Flat sheet, place round, square and slot cutouts',custom:'Flashing, caps, Z-bars from legs and bends',stand:'Legs, top frame, bracing, foot plates',bracket:'Wall arms with braces, shelf rails',mount:'Rails and cross members, legs optional',hanger:'Trapeze or strap, rod size and spacing',member:'One piece of angle, tube, channel, strut, bar or rod'};
 function openAdd(){
   $('addGrid').innerHTML=GROUPS.map(g=>`<h3>${esc(g)}</h3><div class="tgrid">${TYPES.filter(k=>T[k].grp===g).map(k=>`<button data-add="${k}"><b>${esc(T[k].name)}</b><small>${esc(BLURB[k]||'')}</small></button>`).join('')}</div>`).join('');
   $('addDlg').showModal()}
-function addPart(type){pushUndo();const p=newPiece(type,cur());job.pieces.splice(job.sel+1,0,p);$('addDlg').close();select(job.sel+1);
+function addPart(type){if(type==='plenum'){addPlenum();return}pushUndo();const p=newPiece(type,cur());job.pieces.splice(job.sel+1,0,p);$('addDlg').close();select(job.sel+1);
   if(three&&job.pieces.length>1)setMoveMode(true);else say(`Added ${T[type].name}.`)}
 function step(n){
   if(n==='1')openAdd();
@@ -937,7 +1034,7 @@ function renderEditor(){
   $('profEd').hidden=p.type!=='custom';if(p.type==='custom')renderProf();
   $('tapBox').hidden=!d.taps;if(d.taps)renderTaps();
   $('cutBox').hidden=!d.cuts;if(d.cuts)renderCuts();
-  renderPlace();
+  renderPlace();{const ch=capHtml(job.sel);if(ch)$('placeBox').insertAdjacentHTML('beforeend',ch)}
   $('delBtn').disabled=job.pieces.length<2;$('upBtn').disabled=job.sel===0;$('dnBtn').disabled=job.sel===job.pieces.length-1;
   refreshAuto();
 }
@@ -965,7 +1062,7 @@ const inp=(id,attrs,label,v,mode='decimal')=>`<div><label for="${id}">${label}</
 function renderTaps(){
   const p=cur(),rd=p.type==='pipe';
   $('tapList').innerHTML=(p.taps||[]).map((t,i)=>{const a=k=>`data-tap="${i}" data-tk="${k}"`;return `<fieldset class="tap"><legend>Tap ${i+1}</legend>
-    <div class="row"><div><label for="tp${i}face">Face</label><select id="tp${i}face" ${a('face')}>${opts(FACES_R,t.face)}</select></div>
+    <div class="row"><div><label for="tp${i}face">Face</label><select id="tp${i}face" ${a('face')}>${opts(T[p.type].faces||FACES_R,t.face)}</select></div>
     ${rd?'<div></div>':`<div><label for="tp${i}shape">Shape</label><select id="tp${i}shape" ${a('shape')}>${opts([['round','Round'],['rect','Rectangular']],t.shape)}</select></div>`}</div>
     ${t.shape==='round'||rd?`<div class="row">${inp(`tp${i}d`,a('d'),'Diameter',t.d)}${inp(`tp${i}col`,a('col'),'Collar',t.col)}</div>`
       :`<div class="row">${inp(`tp${i}w`,a('w'),'Along the run',t.w)}${inp(`tp${i}h`,a('h'),'Across',t.h)}</div><div class="row">${inp(`tp${i}col`,a('col'),'Collar',t.col)}<div></div></div>`}
@@ -992,7 +1089,7 @@ function update(){
   if(showAll)w=w.concat(runMsgs);
   $('pwarn').innerHTML=w.map(x=>{if(typeof x==='string')return `<p class="warn">${esc(x)}</p>`;if(x.ends)return `<p class="warn">${esc(x.t)} <button class="pri" data-ends="tdc">Use TDC</button></p>`;const f=runFixes[x.fix],a=f&&adapterFor(f.up,f.down);
     return `<p class="warn">${esc(x.t)}${a?`<br><b>Standard fix:</b> ${esc(a.why)} <button class="pri" data-fix="${x.fix}">Add ${esc(a.label)}</button>`:''}</p>`}).join('');
-  fixBarUI();airBarUI();
+  fixBarUI();airBarUI();{const oe=showAll&&!bad.length?openEnds(job.sel):[];$('capBtn').hidden=!oe.length;$('capBtn').dataset.end=oe.includes('out')?'out':oe[0]||''}
   const ao=showAll&&airNow.on&&!bad.length?airNow.pc[job.sel]:null;
   const airH=ao?`<p class="airln a-${ao.lvl}"><b>Airflow:</b> ${esc(airLine(ao))}${ao.lvl==='ok'?' · OK':''}</p>${ao.why?`<p class="warn">${esc(ao.why)}${ao.fix?` <button class="pri" data-airfix="${job.sel}">Change to ${esc(shapeTxt(ao.fix))}</button>`:''}</p>`:''}`:'';
   if($('pAir').innerHTML!==airH)$('pAir').innerHTML=airH; // keep the button in place so a tap right after typing still lands
@@ -1036,7 +1133,7 @@ function airDlgRefresh(rebuild){const R=airCalc(),A=job.air,L=AIR_LIM[A.sys];
   if(!R.on){$('airTerms').innerHTML='<p class="hint">Enter the unit CFM or pick tons first.</p>';$('airSum').innerHTML='';return}
   if(rebuild||$('airTerms').querySelectorAll('[data-end]').length!==R.terms.length||$('airTerms').querySelectorAll('[data-open]').length!==R.caps.length){
     $('airTerms').innerHTML=`<div class="aterm h"><span>Opening</span><span>CFM</span><span style="text-align:right">FPM</span><span>Closed</span></div>`+
-      R.terms.map(t=>`<div class="aterm"><span>${esc(t.label)}<small>${esc(shapeTxt(t.s))}</small></span><input type="text" inputmode="decimal" data-end="${esc(t.key)}" aria-label="CFM for ${esc(t.label)}" value="${t.ov!=null?esc(String(t.ov)):''}" placeholder="${Math.round(t.cfm)}"><span class="fpm a-${t.lvl}" data-fpm="${esc(t.key)}">${Math.round(t.v)}</span><label><input type="checkbox" data-cap="${esc(t.key)}"> Closed</label></div>`).join('')+
+      R.terms.map(t=>`<div class="aterm"><span>${esc(t.label)}<small>${esc(shapeTxt(t.s))}${t.k==='in'||t.k==='out'?` <button class="capb" data-addcap="${esc(t.key)}">+ End cap</button>`:''}</small></span><input type="text" inputmode="decimal" data-end="${esc(t.key)}" aria-label="CFM for ${esc(t.label)}" value="${t.ov!=null?esc(String(t.ov)):''}" placeholder="${Math.round(t.cfm)}"><span class="fpm a-${t.lvl}" data-fpm="${esc(t.key)}">${Math.round(t.v)}</span><label><input type="checkbox" data-cap="${esc(t.key)}"> Closed</label></div>`).join('')+
       R.caps.map(t=>`<div class="aterm cap"><span>${esc(t.label)}<small>${esc(shapeTxt(t.s))}</small></span><span>closed</span><span></span><label><input type="checkbox" data-open="${esc(t.key)}" checked> Closed</label></div>`).join('')}
   else R.terms.forEach(t=>{const i=$('airTerms').querySelector(`[data-end="${t.key}"]`),f=$('airTerms').querySelector(`[data-fpm="${t.key}"]`);if(i)i.placeholder=Math.round(t.cfm);if(f){f.textContent=Math.round(t.v);f.className='fpm a-'+t.lvl}});
   const c=airCount(R);
@@ -1086,7 +1183,7 @@ function jobRows(){return [['Job',job.name||'–'],['Customer',job.cust||'–'],
 let imgs=[],runImg=null;
 const hasRun=()=>job.pieces.filter(p=>RUN_TYPES.includes(p.type)).length>1;
 function renderPrint(){
-  imgs=job.pieces.map(p=>snapshot(p));runImg=hasRun()?snapshot('run',1100,620):null;
+  {const run=hasRun(),sh=snapshots(job.pieces.map(p=>[p,900,620]).concat(run?[['run',1100,620]]:[]));imgs=sh.slice(0,job.pieces.length);runImg=run?sh[job.pieces.length]:null}
   const lay=runLayout(),AR=airCalc();
   $('sheetOut').innerHTML=`<div class="sheetHead"><img src="${$('logoSrc').src}" alt="TDS Fabrication"><div><b>Quote request</b><div style="font-size:13px;opacity:.85">${esc(new Date().toLocaleDateString())}</div></div></div>`+
     `<div class="jobinfo">${jobRows().map(([a,b])=>`<div>${a}<b>${esc(b)}</b></div>`).join('')}</div>`+
@@ -1176,7 +1273,7 @@ function closeJob(){pushUndo();closePop();
   const kept=!blankJob(job);if(kept)storeJob();loadJob(newJob());say(kept?'Job saved to Open job and closed. Started a new job.':'Started a new job.')}
 function fillJob(){for(const [id,k] of JOBF)$(id).value=job[k]||'';$('jGauge').innerHTML=opts([['auto','Standard by size'],...GAUGES.map(g=>[g,g])],job.gauge)}
 // example jobs (built in the app, see How to); loaded from Open job > Examples
-const EXAMPLES={"commercial":{"id":"40rgz0c","name":"Example: Riverside office, RTU-2 supply","cust":"Example: Riverside Office Park","site":"Building B, 2nd floor (example)","tech":"Example tech","phone":"","gauge":"auto","need":"","notes":"EXAMPLE JOB. RTU-2 supply main above the ceiling: rect trunk stepping down 40x24 to 20x14, then round. Trapeze hangers on the trunk, straps on round, strut rack and wall brackets where noted. Taps feed VAV boxes and diffusers.","pieces":[{"id":"k08sw7n","type":"rect","label":"Main from RTU-2","qty":1,"gauge":"","note":"","W":40,"H":24,"L":48,"ends":"tdc","split":2,"taps":[{"face":"left","shape":"rect","d":6,"w":16,"h":12,"at":24,"off":0,"col":2,"thru":0}]},{"id":"izlq7t2","type":"rect","label":"Main","qty":1,"gauge":"","note":"","W":40,"H":24,"L":48,"ends":"tdc","split":2,"taps":[{"face":"left","shape":"round","d":14,"w":10,"h":6,"at":14,"off":0,"col":2,"thru":0},{"face":"right","shape":"round","d":14,"w":10,"h":6,"at":34,"off":0,"col":2,"thru":0}]},{"id":"12tw22z","type":"trans","label":"Main reducer","qty":1,"gauge":"","note":"","W1":40,"H1":24,"W2":30,"H2":20,"flat":"bottom","L":null,"oy":0,"oz":0,"ends":"tdc","split":4,"taps":[]},{"id":"e7mgmfc","type":"rect","label":"Main","qty":1,"gauge":"","note":"","W":30,"H":20,"L":60,"ends":"sd","split":2,"taps":[{"face":"right","shape":"round","d":12,"w":10,"h":6,"at":30,"off":0,"col":2,"thru":0},{"face":"bottom","shape":"round","d":10,"w":10,"h":6,"at":48,"off":0,"col":2,"thru":0}]},{"id":"aralgq2","type":"elbow","label":"Main elbow","qty":1,"gauge":"","note":"","W":30,"H":20,"A":90,"R":null,"ends":"sd","turn":"0"},{"id":"8jynojj","type":"rect","label":"Main","qty":1,"gauge":"","note":"","W":30,"H":20,"L":48,"ends":"sd","split":2,"taps":[{"face":"left","shape":"round","d":12,"w":10,"h":6,"at":16,"off":0,"col":2,"thru":0},{"face":"right","shape":"round","d":12,"w":10,"h":6,"at":34,"off":0,"col":2,"thru":0}]},{"id":"x5vzh71","type":"trans","label":"Main reducer","qty":1,"gauge":"","note":"","W1":30,"H1":20,"W2":20,"H2":14,"flat":"bottom","L":null,"oy":0,"oz":0,"ends":"sd","split":4,"taps":[]},{"id":"b8ni8ta","type":"rect","label":"Main","qty":1,"gauge":"","note":"","W":20,"H":14,"L":48,"ends":"sd","split":2,"taps":[{"face":"left","shape":"round","d":10,"w":10,"h":6,"at":24,"off":0,"col":2,"thru":0}]},{"id":"nuo40cd","type":"s2r","label":"Main to round","qty":1,"gauge":"","note":"","W":20,"H":14,"D":14,"L":null,"oy":0,"oz":0,"ends":"sd","split":2},{"id":"2u9loou","type":"pipe","label":"Round main","qty":1,"gauge":"","note":"","D":14,"L":60,"ends":"crimp","split":1,"taps":[]},{"id":"l9ff9ut","type":"relbow","label":"Drop to VAV-6","qty":1,"gauge":"","note":"","D":14,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"jmwfi7p","type":"union","label":"Flex to VAV-6","qty":1,"gauge":"","note":"","style":"flexr","D":14,"W":12,"H":8,"L":null},{"id":"0xf7lja","type":"rect","label":"Branch to conf. room","qty":1,"gauge":"","note":"","W":16,"H":12,"L":48,"ends":"sd","split":2,"taps":[],"at":{"x":24,"y":22,"z":0,"r":90,"top":0,"d":[0,1,0],"u":[0,0,1],"mate":{"h":"k08sw7n","he":"tap","ti":0,"oe":"in","spin":3}}},{"id":"8iyx4et","type":"elbow","label":"Branch elbow","qty":1,"gauge":"","note":"","W":16,"H":12,"A":90,"R":null,"ends":"sd","turn":"0"},{"id":"edd7yf5","type":"rect","label":"Branch","qty":1,"gauge":"","note":"","W":16,"H":12,"L":48,"ends":"sd","split":2,"taps":[{"face":"bottom","shape":"round","d":8,"w":10,"h":6,"at":24,"off":0,"col":2,"thru":0}]},{"id":"xi8mkcp","type":"pipe","label":"Diffuser drop","qty":1,"gauge":"","note":"","D":8,"L":18,"ends":"crimp","split":1,"taps":[],"at":{"x":-24,"y":94,"z":-8,"r":0,"top":0,"d":[0,0,-1],"u":[-1,0,0],"mate":{"h":"edd7yf5","he":"tap","ti":0,"oe":"in","spin":0}}},{"id":"rt2jczl","type":"pipe","label":"Branch to VAV-1","qty":1,"gauge":"","note":"","D":14,"L":48,"ends":"crimp","split":1,"taps":[],"at":{"x":62,"y":22,"z":-1.3877787807814457e-16,"r":90,"top":0,"d":[0,1,0],"u":[0,0,1],"mate":{"h":"izlq7t2","he":"tap","ti":0,"oe":"in","spin":3}}},{"id":"c6x7lny","type":"reducer","label":"Reducer","qty":1,"gauge":"","note":"","D1":14,"D2":12,"ecc":"con","L":null,"ends":"crimp","split":1},{"id":"o3ll3xl","type":"relbow","label":"Elbow down","qty":1,"gauge":"","note":"","D":12,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"efyvgk9","type":"union","label":"Flex to box","qty":1,"gauge":"","note":"","style":"flexr","D":12,"W":12,"H":8,"L":null},{"id":"3kkry7w","type":"pipe","label":"Branch to VAV-2","qty":1,"gauge":"","note":"","D":14,"L":36,"ends":"crimp","split":1,"taps":[],"at":{"x":82,"y":-22,"z":1.3877787807814457e-16,"r":-90,"top":0,"d":[0,-1,0],"u":[0,0,1],"mate":{"h":"izlq7t2","he":"tap","ti":1,"oe":"in","spin":1}}},{"id":"11jjfyk","type":"relbow","label":"Elbow down","qty":1,"gauge":"","note":"","D":14,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"xsnerbs","type":"union","label":"Flex to box","qty":1,"gauge":"","note":"","style":"flexr","D":14,"W":12,"H":8,"L":null},{"id":"5ijzxax","type":"pipe","label":"Branch to VAV-3","qty":1,"gauge":"","note":"","D":12,"L":60,"ends":"crimp","split":1,"taps":[],"at":{"x":135,"y":-17,"z":-2.0000000000000004,"r":-90,"top":0,"d":[0,-1,0],"u":[0,0,1],"mate":{"h":"e7mgmfc","he":"tap","ti":0,"oe":"in","spin":1}}},{"id":"tb9y9m5","type":"reducer","label":"Reducer","qty":1,"gauge":"","note":"","D1":12,"D2":10,"ecc":"con","L":null,"ends":"crimp","split":1},{"id":"ikqkefo","type":"relbow","label":"Elbow down","qty":1,"gauge":"","note":"","D":10,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"eqq8lg6","type":"union","label":"Flex to box","qty":1,"gauge":"","note":"","style":"flexr","D":10,"W":12,"H":8,"L":null},{"id":"9kv54n5","type":"pipe","label":"Diffuser drop","qty":1,"gauge":"","note":"","D":10,"L":12,"ends":"crimp","split":1,"taps":[],"at":{"x":153,"y":4.2327252813834093e-16,"z":-14,"r":0,"top":0,"d":[0,0,-1],"u":[1,0,0],"mate":{"h":"e7mgmfc","he":"tap","ti":1,"oe":"in","spin":0}}},{"id":"r12lkxm","type":"union","label":"Flex to diffuser","qty":1,"gauge":"","note":"","style":"flexr","D":10,"W":12,"H":8,"L":null},{"id":"rdgi3hw","type":"pipe","label":"Branch to VAV-4","qty":1,"gauge":"","note":"","D":12,"L":48,"ends":"crimp","split":1,"taps":[],"at":{"x":193,"y":61,"z":-1.9999999999999996,"r":180,"top":0,"d":[-1,0,0],"u":[0,0,1],"mate":{"h":"8jynojj","he":"tap","ti":0,"oe":"in","spin":3}}},{"id":"l0tolm5","type":"relbow","label":"Elbow down","qty":1,"gauge":"","note":"","D":12,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"rmuyog0","type":"union","label":"Flex to box","qty":1,"gauge":"","note":"","style":"flexr","D":12,"W":12,"H":8,"L":null},{"id":"sq1bvn7","type":"pipe","label":"Branch to VAV-5","qty":1,"gauge":"","note":"","D":12,"L":36,"ends":"crimp","split":1,"taps":[],"at":{"x":227,"y":79,"z":-2.0000000000000004,"r":0,"top":0,"d":[1,0,0],"u":[0,0,1],"mate":{"h":"8jynojj","he":"tap","ti":1,"oe":"in","spin":1}}},{"id":"mylepky","type":"reducer","label":"Reducer","qty":1,"gauge":"","note":"","D1":12,"D2":10,"ecc":"con","L":null,"ends":"crimp","split":1},{"id":"lesv5qi","type":"relbow","label":"Elbow down","qty":1,"gauge":"","note":"","D":10,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"2itim9g","type":"union","label":"Flex to box","qty":1,"gauge":"","note":"","style":"flexr","D":10,"W":12,"H":8,"L":null},{"id":"mubzce8","type":"pipe","label":"Branch to office 214","qty":1,"gauge":"","note":"","D":10,"L":48,"ends":"crimp","split":1,"taps":[],"at":{"x":198,"y":128,"z":-5,"r":180,"top":0,"d":[-1,0,0],"u":[0,0,1],"mate":{"h":"b8ni8ta","he":"tap","ti":0,"oe":"in","spin":3}}},{"id":"qwiv7rf","type":"relbow","label":"Elbow down","qty":1,"gauge":"","note":"","D":10,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"m3xzenq","type":"union","label":"Flex to box","qty":1,"gauge":"","note":"","style":"flexr","D":10,"W":12,"H":8,"L":null},{"id":"qgyl7xm","type":"hanger","label":"Trapeze hanger","qty":1,"gauge":"","note":"","style":"trap","W":40,"H":24,"drop":30,"bar":"strut","rod":"","run":0,"at":{"x":51,"y":0,"z":-12,"r":0,"top":0}},{"id":"bd1yafx","type":"hanger","label":"Trapeze hanger","qty":1,"gauge":"","note":"","style":"trap","W":30,"H":20,"drop":30,"bar":"strut","rod":"","run":0,"at":{"x":145,"y":0,"z":-12,"r":0,"top":0}},{"id":"xaykzpn","type":"hanger","label":"Trapeze hanger","qty":1,"gauge":"","note":"","style":"trap","W":30,"H":20,"drop":30,"bar":"strut","rod":"","run":0,"at":{"x":210,"y":53,"z":-12,"r":90,"top":0}},{"id":"x1zyw4t","type":"hanger","label":"Trapeze hanger","qty":1,"gauge":"","note":"","style":"trap","W":20,"H":14,"drop":30,"bar":"strut","rod":"","run":0,"at":{"x":210,"y":148,"z":-12,"r":90,"top":0}},{"id":"k3yuvkt","type":"hanger","label":"Trapeze hanger","qty":1,"gauge":"","note":"","style":"trap","W":16,"H":12,"drop":30,"bar":"strut","rod":"","run":0,"at":{"x":24,"y":46,"z":-6,"r":90,"top":0}},{"id":"35elgmq","type":"hanger","label":"Trapeze hanger","qty":1,"gauge":"","note":"","style":"trap","W":16,"H":12,"drop":30,"bar":"strut","rod":"","run":0,"at":{"x":-30,"y":94,"z":-6,"r":180,"top":0}},{"id":"2tajgux","type":"hanger","label":"Strap hanger","qty":1,"gauge":"","note":"","style":"strap","W":14,"H":14,"drop":24,"bar":"strut","rod":"","run":0,"at":{"x":210,"y":198,"z":-12,"r":90,"top":0}},{"id":"5t1dmhh","type":"hanger","label":"Strap hanger","qty":1,"gauge":"","note":"","style":"strap","W":14,"H":14,"drop":24,"bar":"strut","rod":"","run":0,"at":{"x":62,"y":46,"z":-7,"r":90,"top":0}},{"id":"38b1gdy","type":"hanger","label":"Strap hanger","qty":1,"gauge":"","note":"","style":"strap","W":12,"H":12,"drop":24,"bar":"strut","rod":"","run":0,"at":{"x":135,"y":-47,"z":-8,"r":-90,"top":0}},{"id":"z857hju","type":"hanger","label":"Strap hanger","qty":1,"gauge":"","note":"","style":"strap","W":12,"H":12,"drop":24,"bar":"strut","rod":"","run":0,"at":{"x":169,"y":61,"z":-8,"r":180,"top":0}},{"id":"idz7sq5","type":"hanger","label":"Strap hanger","qty":1,"gauge":"","note":"","style":"strap","W":10,"H":10,"drop":24,"bar":"strut","rod":"","run":0,"at":{"x":174,"y":128,"z":-10,"r":180,"top":0}},{"id":"1lkrulu","type":"mount","label":"Strut rack under round main","qty":1,"gauge":"","note":"","W":30,"D":24,"cross":1,"H":0,"stock":"strut","at":{"x":210,"y":178,"z":-12,"r":0,"top":1}},{"id":"h35ugba","type":"bracket","label":"Wall bracket at shaft wall","qty":1,"gauge":"","note":"","D":18,"H":14,"n":2,"sp":24,"stock":"ang15","brace":"yes","rails":"no","at":{"x":82,"y":-40,"z":-7,"r":0,"top":1}},{"id":"ewmjh0e","type":"stand","label":"Duct stand at roof drop","qty":1,"gauge":"","note":"","W":48,"D":32,"H":18,"stock":"ang2","brace":"x","feet":"plate","at":{"x":20,"y":0,"z":-12,"r":0,"top":1}},{"id":"gvbqzeq","type":"plate","label":"Access door panel","qty":1,"gauge":"","note":"","W":18,"H":12,"cr":0.5,"cuts":[{"shape":"round","d":0.25,"w":6,"h":4,"x":1,"y":1},{"shape":"round","d":0.25,"w":6,"h":4,"x":17,"y":1},{"shape":"round","d":0.25,"w":6,"h":4,"x":1,"y":11},{"shape":"round","d":0.25,"w":6,"h":4,"x":17,"y":11},{"shape":"rect","d":4,"w":3,"h":1.5,"x":9,"y":6}]},{"id":"rh5bajw","type":"plate","label":"Blank-off at RTU","qty":1,"gauge":"","note":"","W":40,"H":24,"cr":0,"cuts":[{"shape":"rect","d":4,"w":16,"h":10,"x":12,"y":12},{"shape":"slot","d":4,"w":6,"h":1,"x":32,"y":4}]},{"id":"r58ot7e","type":"custom","label":"Counter flashing at curb","qty":1,"gauge":"","note":"","L":48,"preset":"","legs":[[0.5,180],[4,90],[3,-45],[0.75,0]]}],"sel":0,"air":{"cfm":4000,"tons":"10","unit":"RTU-2, 10 ton (example)","esp":0.75,"sys":"com","kind":"supply","src":"","fr":0.08,"ends":{}}},"residential":{"id":"bk9daiw","name":"Example: Lakeview ranch, basement supply","cust":"Example homeowner","site":"1420 Lakeview Dr (example)","tech":"Example tech","phone":"","gauge":"auto","need":"","notes":"EXAMPLE JOB. Residential gas furnace, supply trunk hung from the floor joists with straps, 6 in round runs up to floor registers.","pieces":[{"id":"3gpstiu","type":"rect","label":"Supply plenum","qty":1,"gauge":"","note":"","W":24,"H":20,"L":30,"ends":"sd","split":2,"taps":[{"face":"top","shape":"rect","d":6,"w":8,"h":20,"at":20,"off":0,"col":1,"thru":0}],"at":{"x":0,"y":0,"z":0,"r":0,"top":0,"d":[0,0,1],"u":[-1,0,0]}},{"id":"x8pduxf","type":"rect","label":"Trunk","qty":1,"gauge":"","note":"","W":20,"H":8,"L":48,"ends":"sd","split":2,"taps":[{"face":"top","shape":"round","d":6,"w":10,"h":6,"at":14,"off":0,"col":2,"thru":0},{"face":"top","shape":"round","d":6,"w":10,"h":6,"at":38,"off":0,"col":2,"thru":0}],"at":{"x":-11,"y":0,"z":20,"r":180,"top":0,"d":[-1,0,0],"u":[0,0,1],"mate":{"h":"3gpstiu","he":"tap","ti":0,"oe":"in","spin":0}}},{"id":"oki11tf","type":"rect","label":"Trunk","qty":1,"gauge":"","note":"","W":20,"H":8,"L":48,"ends":"sd","split":2,"taps":[{"face":"left","shape":"round","d":6,"w":10,"h":6,"at":24,"off":0,"col":2,"thru":0},{"face":"top","shape":"round","d":6,"w":10,"h":6,"at":40,"off":0,"col":2,"thru":0}]},{"id":"ksl5z8b","type":"trans","label":"Trunk reducer","qty":1,"gauge":"","note":"","W1":20,"H1":8,"W2":14,"H2":8,"flat":"top","L":null,"oy":0,"oz":0,"ends":"sd","split":4,"taps":[]},{"id":"icoiirz","type":"rect","label":"Trunk end","qty":1,"gauge":"","note":"","W":14,"H":8,"L":48,"ends":"sd","split":2,"taps":[{"face":"right","shape":"round","d":6,"w":10,"h":6,"at":24,"off":0,"col":2,"thru":0},{"face":"top","shape":"round","d":6,"w":10,"h":6,"at":40,"off":0,"col":2,"thru":0}]},{"id":"3t4rmwv","type":"plate","label":"End cap","qty":1,"gauge":"","note":"","W":14,"H":8,"cr":0,"cuts":[]},{"id":"nqfpp8a","type":"pipe","label":"Room run 1","qty":1,"gauge":"","note":"","D":6,"L":60,"ends":"crimp","split":1,"taps":[],"at":{"x":-25,"y":1.942890293094024e-16,"z":26,"r":0,"top":0,"d":[0,0,1],"u":[-1,0,0],"mate":{"h":"x8pduxf","he":"tap","ti":0,"oe":"in","spin":0}}},{"id":"nqzuxyr","type":"relbow","label":"Boot elbow","qty":1,"gauge":"","note":"","D":6,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"90"},{"id":"19iyplw","type":"pipe","label":"Room run 2","qty":1,"gauge":"","note":"","D":6,"L":36,"ends":"crimp","split":1,"taps":[],"at":{"x":-48.99999999999999,"y":1.942890293094024e-16,"z":26,"r":0,"top":0,"d":[0,0,1],"u":[-1,0,0],"mate":{"h":"x8pduxf","he":"tap","ti":1,"oe":"in","spin":0}}},{"id":"tkhlmyh","type":"relbow","label":"Boot elbow","qty":1,"gauge":"","note":"","D":6,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"90"},{"id":"t4k26uy","type":"pipe","label":"Room run 3","qty":1,"gauge":"","note":"","D":6,"L":60,"ends":"crimp","split":1,"taps":[],"at":{"x":-83,"y":-12,"z":20,"r":-90,"top":0,"d":[0,-1,0],"u":[0,0,1],"mate":{"h":"oki11tf","he":"tap","ti":0,"oe":"in","spin":3}}},{"id":"6cc6usn","type":"relbow","label":"Boot elbow","qty":1,"gauge":"","note":"","D":6,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"90"},{"id":"3vw6sf0","type":"pipe","label":"Room run 4","qty":1,"gauge":"","note":"","D":6,"L":36,"ends":"crimp","split":1,"taps":[],"at":{"x":-99,"y":1.942890293094024e-16,"z":26,"r":0,"top":0,"d":[0,0,1],"u":[-1,0,0],"mate":{"h":"oki11tf","he":"tap","ti":1,"oe":"in","spin":0}}},{"id":"vgoadra","type":"relbow","label":"Boot elbow","qty":1,"gauge":"","note":"","D":6,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"90"},{"id":"wci63xk","type":"pipe","label":"Room run 5","qty":1,"gauge":"","note":"","D":6,"L":60,"ends":"crimp","split":1,"taps":[],"at":{"x":-137,"y":9,"z":20,"r":90,"top":0,"d":[0,1,0],"u":[0,0,1],"mate":{"h":"icoiirz","he":"tap","ti":0,"oe":"in","spin":1}}},{"id":"52zhr2g","type":"relbow","label":"Boot elbow","qty":1,"gauge":"","note":"","D":6,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"90"},{"id":"hw15tq6","type":"pipe","label":"Room run 6","qty":1,"gauge":"","note":"","D":6,"L":36,"ends":"crimp","split":1,"taps":[],"at":{"x":-153,"y":1.942890293094024e-16,"z":26,"r":0,"top":0,"d":[0,0,1],"u":[-1,0,0],"mate":{"h":"icoiirz","he":"tap","ti":1,"oe":"in","spin":0}}},{"id":"hqmx0ej","type":"relbow","label":"Boot elbow","qty":1,"gauge":"","note":"","D":6,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"90"},{"id":"s0incpu","type":"hanger","label":"","qty":1,"gauge":"","note":"","style":"strap","W":20,"H":8,"drop":6,"bar":"strut","rod":"","run":0,"at":{"x":-19,"y":0,"z":16,"r":180,"top":0}},{"id":"kcob777","type":"hanger","label":"","qty":1,"gauge":"","note":"","style":"strap","W":20,"H":8,"drop":6,"bar":"strut","rod":"","run":0,"at":{"x":-99,"y":0,"z":16,"r":180,"top":0}},{"id":"ybglnjt","type":"hanger","label":"","qty":1,"gauge":"","note":"","style":"strap","W":14,"H":8,"drop":6,"bar":"strut","rod":"","run":0,"at":{"x":-143,"y":0,"z":16,"r":180,"top":0}},{"id":"gacm9oo","type":"stand","label":"Furnace stand (furnace not shown)","qty":1,"gauge":"","note":"","W":24,"D":28,"H":8,"stock":"ang15","brace":"none","feet":"none","at":{"x":0,"y":0,"z":-48,"r":0,"top":0}},{"id":"4xa5wcp","type":"plate","label":"Return air panel","qty":1,"gauge":"","note":"","W":20,"H":25,"cr":0,"cuts":[{"shape":"round","d":12,"w":6,"h":4,"x":10,"y":12.5}]}],"sel":0,"air":{"cfm":600,"tons":"1.5","unit":"Gas furnace, 1.5 ton (example)","esp":0.5,"sys":"res","kind":"supply","src":"","fr":0.08,"ends":{"icoiirz:out":"cap"}}}};
+const EXAMPLES={"commercial":{"id":"40rgz0c","name":"Example: Riverside office, RTU-2 supply","cust":"Example: Riverside Office Park","site":"Building B, 2nd floor (example)","tech":"Example tech","phone":"","gauge":"auto","need":"","notes":"EXAMPLE JOB. RTU-2 supply main above the ceiling: rect trunk stepping down 40x24 to 20x14, then round. Trapeze hangers on the trunk, straps on round, strut rack and wall brackets where noted. Taps feed VAV boxes and diffusers.","pieces":[{"id":"k08sw7n","type":"rect","label":"Main from RTU-2","qty":1,"gauge":"","note":"","W":40,"H":24,"L":48,"ends":"tdc","split":2,"taps":[{"face":"left","shape":"rect","d":6,"w":16,"h":12,"at":24,"off":0,"col":2,"thru":0}]},{"id":"izlq7t2","type":"rect","label":"Main","qty":1,"gauge":"","note":"","W":40,"H":24,"L":48,"ends":"tdc","split":2,"taps":[{"face":"left","shape":"round","d":14,"w":10,"h":6,"at":14,"off":0,"col":2,"thru":0},{"face":"right","shape":"round","d":14,"w":10,"h":6,"at":34,"off":0,"col":2,"thru":0}]},{"id":"12tw22z","type":"trans","label":"Main reducer","qty":1,"gauge":"","note":"","W1":40,"H1":24,"W2":30,"H2":20,"flat":"bottom","L":null,"oy":0,"oz":0,"ends":"tdc","split":4,"taps":[]},{"id":"e7mgmfc","type":"rect","label":"Main","qty":1,"gauge":"","note":"","W":30,"H":20,"L":60,"ends":"sd","split":2,"taps":[{"face":"right","shape":"round","d":12,"w":10,"h":6,"at":30,"off":0,"col":2,"thru":0},{"face":"bottom","shape":"round","d":10,"w":10,"h":6,"at":48,"off":0,"col":2,"thru":0}]},{"id":"aralgq2","type":"elbow","label":"Main elbow","qty":1,"gauge":"","note":"","W":30,"H":20,"A":90,"R":null,"ends":"sd","turn":"0"},{"id":"8jynojj","type":"rect","label":"Main","qty":1,"gauge":"","note":"","W":30,"H":20,"L":48,"ends":"sd","split":2,"taps":[{"face":"left","shape":"round","d":12,"w":10,"h":6,"at":16,"off":0,"col":2,"thru":0},{"face":"right","shape":"round","d":12,"w":10,"h":6,"at":34,"off":0,"col":2,"thru":0}]},{"id":"x5vzh71","type":"trans","label":"Main reducer","qty":1,"gauge":"","note":"","W1":30,"H1":20,"W2":20,"H2":14,"flat":"bottom","L":null,"oy":0,"oz":0,"ends":"sd","split":4,"taps":[]},{"id":"b8ni8ta","type":"rect","label":"Main","qty":1,"gauge":"","note":"","W":20,"H":14,"L":48,"ends":"sd","split":2,"taps":[{"face":"left","shape":"round","d":10,"w":10,"h":6,"at":24,"off":0,"col":2,"thru":0}]},{"id":"nuo40cd","type":"s2r","label":"Main to round","qty":1,"gauge":"","note":"","W":20,"H":14,"D":14,"L":null,"oy":0,"oz":0,"ends":"sd","split":2},{"id":"2u9loou","type":"pipe","label":"Round main","qty":1,"gauge":"","note":"","D":14,"L":60,"ends":"crimp","split":1,"taps":[]},{"id":"l9ff9ut","type":"relbow","label":"Drop to VAV-6","qty":1,"gauge":"","note":"","D":14,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"jmwfi7p","type":"union","label":"Flex to VAV-6","qty":1,"gauge":"","note":"","style":"flexr","D":14,"W":12,"H":8,"L":null},{"id":"0xf7lja","type":"rect","label":"Branch to conf. room","qty":1,"gauge":"","note":"","W":16,"H":12,"L":48,"ends":"sd","split":2,"taps":[],"at":{"x":24,"y":22,"z":0,"r":90,"top":0,"d":[0,1,0],"u":[0,0,1],"mate":{"h":"k08sw7n","he":"tap","ti":0,"oe":"in","spin":3}}},{"id":"8iyx4et","type":"elbow","label":"Branch elbow","qty":1,"gauge":"","note":"","W":16,"H":12,"A":90,"R":null,"ends":"sd","turn":"0"},{"id":"edd7yf5","type":"rect","label":"Branch","qty":1,"gauge":"","note":"","W":16,"H":12,"L":48,"ends":"sd","split":2,"taps":[{"face":"bottom","shape":"round","d":8,"w":10,"h":6,"at":24,"off":0,"col":2,"thru":0}]},{"id":"xi8mkcp","type":"pipe","label":"Diffuser drop","qty":1,"gauge":"","note":"","D":8,"L":18,"ends":"crimp","split":1,"taps":[],"at":{"x":-24,"y":94,"z":-8,"r":0,"top":0,"d":[0,0,-1],"u":[-1,0,0],"mate":{"h":"edd7yf5","he":"tap","ti":0,"oe":"in","spin":0}}},{"id":"rt2jczl","type":"pipe","label":"Branch to VAV-1","qty":1,"gauge":"","note":"","D":14,"L":48,"ends":"crimp","split":1,"taps":[],"at":{"x":62,"y":22,"z":-1.3877787807814457e-16,"r":90,"top":0,"d":[0,1,0],"u":[0,0,1],"mate":{"h":"izlq7t2","he":"tap","ti":0,"oe":"in","spin":3}}},{"id":"c6x7lny","type":"reducer","label":"Reducer","qty":1,"gauge":"","note":"","D1":14,"D2":12,"ecc":"con","L":null,"ends":"crimp","split":1},{"id":"o3ll3xl","type":"relbow","label":"Elbow down","qty":1,"gauge":"","note":"","D":12,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"efyvgk9","type":"union","label":"Flex to box","qty":1,"gauge":"","note":"","style":"flexr","D":12,"W":12,"H":8,"L":null},{"id":"3kkry7w","type":"pipe","label":"Branch to VAV-2","qty":1,"gauge":"","note":"","D":14,"L":36,"ends":"crimp","split":1,"taps":[],"at":{"x":82,"y":-22,"z":1.3877787807814457e-16,"r":-90,"top":0,"d":[0,-1,0],"u":[0,0,1],"mate":{"h":"izlq7t2","he":"tap","ti":1,"oe":"in","spin":1}}},{"id":"11jjfyk","type":"relbow","label":"Elbow down","qty":1,"gauge":"","note":"","D":14,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"xsnerbs","type":"union","label":"Flex to box","qty":1,"gauge":"","note":"","style":"flexr","D":14,"W":12,"H":8,"L":null},{"id":"5ijzxax","type":"pipe","label":"Branch to VAV-3","qty":1,"gauge":"","note":"","D":12,"L":60,"ends":"crimp","split":1,"taps":[],"at":{"x":135,"y":-17,"z":-2.0000000000000004,"r":-90,"top":0,"d":[0,-1,0],"u":[0,0,1],"mate":{"h":"e7mgmfc","he":"tap","ti":0,"oe":"in","spin":1}}},{"id":"tb9y9m5","type":"reducer","label":"Reducer","qty":1,"gauge":"","note":"","D1":12,"D2":10,"ecc":"con","L":null,"ends":"crimp","split":1},{"id":"ikqkefo","type":"relbow","label":"Elbow down","qty":1,"gauge":"","note":"","D":10,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"eqq8lg6","type":"union","label":"Flex to box","qty":1,"gauge":"","note":"","style":"flexr","D":10,"W":12,"H":8,"L":null},{"id":"9kv54n5","type":"pipe","label":"Diffuser drop","qty":1,"gauge":"","note":"","D":10,"L":12,"ends":"crimp","split":1,"taps":[],"at":{"x":153,"y":4.2327252813834093e-16,"z":-14,"r":0,"top":0,"d":[0,0,-1],"u":[1,0,0],"mate":{"h":"e7mgmfc","he":"tap","ti":1,"oe":"in","spin":0}}},{"id":"r12lkxm","type":"union","label":"Flex to diffuser","qty":1,"gauge":"","note":"","style":"flexr","D":10,"W":12,"H":8,"L":null},{"id":"rdgi3hw","type":"pipe","label":"Branch to VAV-4","qty":1,"gauge":"","note":"","D":12,"L":48,"ends":"crimp","split":1,"taps":[],"at":{"x":193,"y":61,"z":-1.9999999999999996,"r":180,"top":0,"d":[-1,0,0],"u":[0,0,1],"mate":{"h":"8jynojj","he":"tap","ti":0,"oe":"in","spin":3}}},{"id":"l0tolm5","type":"relbow","label":"Elbow down","qty":1,"gauge":"","note":"","D":12,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"rmuyog0","type":"union","label":"Flex to box","qty":1,"gauge":"","note":"","style":"flexr","D":12,"W":12,"H":8,"L":null},{"id":"sq1bvn7","type":"pipe","label":"Branch to VAV-5","qty":1,"gauge":"","note":"","D":12,"L":36,"ends":"crimp","split":1,"taps":[],"at":{"x":227,"y":79,"z":-2.0000000000000004,"r":0,"top":0,"d":[1,0,0],"u":[0,0,1],"mate":{"h":"8jynojj","he":"tap","ti":1,"oe":"in","spin":1}}},{"id":"mylepky","type":"reducer","label":"Reducer","qty":1,"gauge":"","note":"","D1":12,"D2":10,"ecc":"con","L":null,"ends":"crimp","split":1},{"id":"lesv5qi","type":"relbow","label":"Elbow down","qty":1,"gauge":"","note":"","D":10,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"2itim9g","type":"union","label":"Flex to box","qty":1,"gauge":"","note":"","style":"flexr","D":10,"W":12,"H":8,"L":null},{"id":"mubzce8","type":"pipe","label":"Branch to office 214","qty":1,"gauge":"","note":"","D":10,"L":48,"ends":"crimp","split":1,"taps":[],"at":{"x":198,"y":128,"z":-5,"r":180,"top":0,"d":[-1,0,0],"u":[0,0,1],"mate":{"h":"b8ni8ta","he":"tap","ti":0,"oe":"in","spin":3}}},{"id":"qwiv7rf","type":"relbow","label":"Elbow down","qty":1,"gauge":"","note":"","D":10,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"270"},{"id":"m3xzenq","type":"union","label":"Flex to box","qty":1,"gauge":"","note":"","style":"flexr","D":10,"W":12,"H":8,"L":null},{"id":"qgyl7xm","type":"hanger","label":"Trapeze hanger","qty":1,"gauge":"","note":"","style":"trap","W":40,"H":24,"drop":30,"bar":"strut","rod":"","run":0,"at":{"x":51,"y":0,"z":-12,"r":0,"top":0}},{"id":"bd1yafx","type":"hanger","label":"Trapeze hanger","qty":1,"gauge":"","note":"","style":"trap","W":30,"H":20,"drop":30,"bar":"strut","rod":"","run":0,"at":{"x":145,"y":0,"z":-12,"r":0,"top":0}},{"id":"xaykzpn","type":"hanger","label":"Trapeze hanger","qty":1,"gauge":"","note":"","style":"trap","W":30,"H":20,"drop":30,"bar":"strut","rod":"","run":0,"at":{"x":210,"y":53,"z":-12,"r":90,"top":0}},{"id":"x1zyw4t","type":"hanger","label":"Trapeze hanger","qty":1,"gauge":"","note":"","style":"trap","W":20,"H":14,"drop":30,"bar":"strut","rod":"","run":0,"at":{"x":210,"y":148,"z":-12,"r":90,"top":0}},{"id":"k3yuvkt","type":"hanger","label":"Trapeze hanger","qty":1,"gauge":"","note":"","style":"trap","W":16,"H":12,"drop":30,"bar":"strut","rod":"","run":0,"at":{"x":24,"y":46,"z":-6,"r":90,"top":0}},{"id":"35elgmq","type":"hanger","label":"Trapeze hanger","qty":1,"gauge":"","note":"","style":"trap","W":16,"H":12,"drop":30,"bar":"strut","rod":"","run":0,"at":{"x":-30,"y":94,"z":-6,"r":180,"top":0}},{"id":"2tajgux","type":"hanger","label":"Strap hanger","qty":1,"gauge":"","note":"","style":"strap","W":14,"H":14,"drop":24,"bar":"strut","rod":"","run":0,"at":{"x":210,"y":198,"z":-12,"r":90,"top":0}},{"id":"5t1dmhh","type":"hanger","label":"Strap hanger","qty":1,"gauge":"","note":"","style":"strap","W":14,"H":14,"drop":24,"bar":"strut","rod":"","run":0,"at":{"x":62,"y":46,"z":-7,"r":90,"top":0}},{"id":"38b1gdy","type":"hanger","label":"Strap hanger","qty":1,"gauge":"","note":"","style":"strap","W":12,"H":12,"drop":24,"bar":"strut","rod":"","run":0,"at":{"x":135,"y":-47,"z":-8,"r":-90,"top":0}},{"id":"z857hju","type":"hanger","label":"Strap hanger","qty":1,"gauge":"","note":"","style":"strap","W":12,"H":12,"drop":24,"bar":"strut","rod":"","run":0,"at":{"x":169,"y":61,"z":-8,"r":180,"top":0}},{"id":"idz7sq5","type":"hanger","label":"Strap hanger","qty":1,"gauge":"","note":"","style":"strap","W":10,"H":10,"drop":24,"bar":"strut","rod":"","run":0,"at":{"x":174,"y":128,"z":-10,"r":180,"top":0}},{"id":"1lkrulu","type":"mount","label":"Strut rack under round main","qty":1,"gauge":"","note":"","W":30,"D":24,"cross":1,"H":0,"stock":"strut","at":{"x":210,"y":178,"z":-12,"r":0,"top":1}},{"id":"h35ugba","type":"bracket","label":"Wall bracket at shaft wall","qty":1,"gauge":"","note":"","D":18,"H":14,"n":2,"sp":24,"stock":"ang15","brace":"yes","rails":"no","at":{"x":82,"y":-40,"z":-7,"r":0,"top":1}},{"id":"ewmjh0e","type":"stand","label":"Duct stand at roof drop","qty":1,"gauge":"","note":"","W":48,"D":32,"H":18,"stock":"ang2","brace":"x","feet":"plate","at":{"x":20,"y":0,"z":-12,"r":0,"top":1}},{"id":"gvbqzeq","type":"plate","label":"Access door panel","qty":1,"gauge":"","note":"","W":18,"H":12,"cr":0.5,"cuts":[{"shape":"round","d":0.25,"w":6,"h":4,"x":1,"y":1},{"shape":"round","d":0.25,"w":6,"h":4,"x":17,"y":1},{"shape":"round","d":0.25,"w":6,"h":4,"x":1,"y":11},{"shape":"round","d":0.25,"w":6,"h":4,"x":17,"y":11},{"shape":"rect","d":4,"w":3,"h":1.5,"x":9,"y":6}]},{"id":"rh5bajw","type":"plate","label":"Blank-off at RTU","qty":1,"gauge":"","note":"","W":40,"H":24,"cr":0,"cuts":[{"shape":"rect","d":4,"w":16,"h":10,"x":12,"y":12},{"shape":"slot","d":4,"w":6,"h":1,"x":32,"y":4}]},{"id":"r58ot7e","type":"custom","label":"Counter flashing at curb","qty":1,"gauge":"","note":"","L":48,"preset":"","legs":[[0.5,180],[4,90],[3,-45],[0.75,0]]}],"sel":0,"air":{"cfm":4000,"tons":"10","unit":"RTU-2, 10 ton (example)","esp":0.75,"sys":"com","kind":"supply","src":"","fr":0.08,"ends":{}}},"residential":{"id":"bk9daiw","name":"Example: Lakeview ranch, basement supply","cust":"Example homeowner","site":"1420 Lakeview Dr (example)","tech":"Example tech","phone":"","gauge":"auto","need":"","notes":"EXAMPLE JOB. Residential gas furnace with a supply plenum (closed top), supply trunk hung from the floor joists with straps, 6 in round runs up to floor registers. The trunk end is closed with an end cap.","pieces":[{"id":"3gpstiu","type":"plenum","label":"Supply plenum","qty":1,"gauge":"","note":"","W":24,"H":20,"L":30,"ends":"sd","split":2,"taps":[{"face":"top","shape":"rect","d":6,"w":8,"h":20,"at":20,"off":0,"col":1,"thru":0}],"at":{"x":0,"y":0,"z":0,"r":0,"top":0,"d":[0,0,1],"u":[-1,0,0]},"kind":"supply","top":"closed"},{"id":"x8pduxf","type":"rect","label":"Trunk","qty":1,"gauge":"","note":"","W":20,"H":8,"L":48,"ends":"sd","split":2,"taps":[{"face":"top","shape":"round","d":6,"w":10,"h":6,"at":14,"off":0,"col":2,"thru":0},{"face":"top","shape":"round","d":6,"w":10,"h":6,"at":38,"off":0,"col":2,"thru":0}],"at":{"x":-11,"y":0,"z":20,"r":180,"top":0,"d":[-1,0,0],"u":[0,0,1],"mate":{"h":"3gpstiu","he":"tap","ti":0,"oe":"in","spin":0}}},{"id":"oki11tf","type":"rect","label":"Trunk","qty":1,"gauge":"","note":"","W":20,"H":8,"L":48,"ends":"sd","split":2,"taps":[{"face":"left","shape":"round","d":6,"w":10,"h":6,"at":24,"off":0,"col":2,"thru":0},{"face":"top","shape":"round","d":6,"w":10,"h":6,"at":40,"off":0,"col":2,"thru":0}]},{"id":"ksl5z8b","type":"trans","label":"Trunk reducer","qty":1,"gauge":"","note":"","W1":20,"H1":8,"W2":14,"H2":8,"flat":"top","L":null,"oy":0,"oz":0,"ends":"sd","split":4,"taps":[]},{"id":"icoiirz","type":"rect","label":"Trunk end","qty":1,"gauge":"","note":"","W":14,"H":8,"L":48,"ends":"sd","split":2,"taps":[{"face":"right","shape":"round","d":6,"w":10,"h":6,"at":24,"off":0,"col":2,"thru":0},{"face":"top","shape":"round","d":6,"w":10,"h":6,"at":40,"off":0,"col":2,"thru":0}]},{"id":"3t4rmwv","type":"cap","label":"End cap","qty":1,"gauge":"","note":"","W":14,"H":8,"shape":"rect","style":"pan","D":8},{"id":"nqfpp8a","type":"pipe","label":"Room run 1","qty":1,"gauge":"","note":"","D":6,"L":60,"ends":"crimp","split":1,"taps":[],"at":{"x":-25,"y":1.942890293094024e-16,"z":26,"r":0,"top":0,"d":[0,0,1],"u":[-1,0,0],"mate":{"h":"x8pduxf","he":"tap","ti":0,"oe":"in","spin":0}}},{"id":"nqzuxyr","type":"relbow","label":"Boot elbow","qty":1,"gauge":"","note":"","D":6,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"90"},{"id":"19iyplw","type":"pipe","label":"Room run 2","qty":1,"gauge":"","note":"","D":6,"L":36,"ends":"crimp","split":1,"taps":[],"at":{"x":-48.99999999999999,"y":1.942890293094024e-16,"z":26,"r":0,"top":0,"d":[0,0,1],"u":[-1,0,0],"mate":{"h":"x8pduxf","he":"tap","ti":1,"oe":"in","spin":0}}},{"id":"tkhlmyh","type":"relbow","label":"Boot elbow","qty":1,"gauge":"","note":"","D":6,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"90"},{"id":"t4k26uy","type":"pipe","label":"Room run 3","qty":1,"gauge":"","note":"","D":6,"L":60,"ends":"crimp","split":1,"taps":[],"at":{"x":-83,"y":-12,"z":20,"r":-90,"top":0,"d":[0,-1,0],"u":[0,0,1],"mate":{"h":"oki11tf","he":"tap","ti":0,"oe":"in","spin":3}}},{"id":"6cc6usn","type":"relbow","label":"Boot elbow","qty":1,"gauge":"","note":"","D":6,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"90"},{"id":"3vw6sf0","type":"pipe","label":"Room run 4","qty":1,"gauge":"","note":"","D":6,"L":36,"ends":"crimp","split":1,"taps":[],"at":{"x":-99,"y":1.942890293094024e-16,"z":26,"r":0,"top":0,"d":[0,0,1],"u":[-1,0,0],"mate":{"h":"oki11tf","he":"tap","ti":1,"oe":"in","spin":0}}},{"id":"vgoadra","type":"relbow","label":"Boot elbow","qty":1,"gauge":"","note":"","D":6,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"90"},{"id":"wci63xk","type":"pipe","label":"Room run 5","qty":1,"gauge":"","note":"","D":6,"L":60,"ends":"crimp","split":1,"taps":[],"at":{"x":-137,"y":9,"z":20,"r":90,"top":0,"d":[0,1,0],"u":[0,0,1],"mate":{"h":"icoiirz","he":"tap","ti":0,"oe":"in","spin":1}}},{"id":"52zhr2g","type":"relbow","label":"Boot elbow","qty":1,"gauge":"","note":"","D":6,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"90"},{"id":"hw15tq6","type":"pipe","label":"Room run 6","qty":1,"gauge":"","note":"","D":6,"L":36,"ends":"crimp","split":1,"taps":[],"at":{"x":-153,"y":1.942890293094024e-16,"z":26,"r":0,"top":0,"d":[0,0,1],"u":[-1,0,0],"mate":{"h":"icoiirz","he":"tap","ti":1,"oe":"in","spin":0}}},{"id":"hqmx0ej","type":"relbow","label":"Boot elbow","qty":1,"gauge":"","note":"","D":6,"A":90,"Rc":null,"n":null,"ends":"crimp","turn":"90"},{"id":"s0incpu","type":"hanger","label":"","qty":1,"gauge":"","note":"","style":"strap","W":20,"H":8,"drop":6,"bar":"strut","rod":"","run":0,"at":{"x":-19,"y":0,"z":16,"r":180,"top":0}},{"id":"kcob777","type":"hanger","label":"","qty":1,"gauge":"","note":"","style":"strap","W":20,"H":8,"drop":6,"bar":"strut","rod":"","run":0,"at":{"x":-99,"y":0,"z":16,"r":180,"top":0}},{"id":"ybglnjt","type":"hanger","label":"","qty":1,"gauge":"","note":"","style":"strap","W":14,"H":8,"drop":6,"bar":"strut","rod":"","run":0,"at":{"x":-143,"y":0,"z":16,"r":180,"top":0}},{"id":"gacm9oo","type":"stand","label":"Furnace stand (furnace not shown)","qty":1,"gauge":"","note":"","W":24,"D":28,"H":8,"stock":"ang15","brace":"none","feet":"none","at":{"x":0,"y":0,"z":-48,"r":0,"top":0}},{"id":"4xa5wcp","type":"plate","label":"Return air panel","qty":1,"gauge":"","note":"","W":20,"H":25,"cr":0,"cuts":[{"shape":"round","d":12,"w":6,"h":4,"x":10,"y":12.5}]}],"sel":0,"air":{"cfm":600,"tons":"1.5","unit":"Gas furnace, 1.5 ton (example)","esp":0.5,"sys":"res","kind":"supply","src":"","fr":0.08,"ends":{}}}};
 function openExample(k){const x=EXAMPLES[k];if(!x)return;try{const j=cleanJob(JSON.parse(JSON.stringify(x)));j.id=uid();j.example=k;if(!job.example)store.prevJob=JSON.parse(JSON.stringify(job));pushUndo();closePop();loadJob(j);$('jobsDlg').close();showAll=true;store.view='run';$('allBtn').setAttribute('aria-pressed',true);forceFit=true;update();say(`Opened the ${k} example. Look it over, then tap Close example (top) to go back to your job.`)}catch(e){say('Could not open that example.')}}
 function jobsList(){
   $('jobsList').innerHTML=store.jobs.length?store.jobs.map((j,i)=>`<li style="display:flex;gap:6px"><button data-open="${i}"><span>${esc(j.job.name||'untitled')}</span><small>${esc(new Date(j.saved).toLocaleDateString())} · ${j.job.pieces.length} pcs</small></button><button data-del="${i}" aria-label="Delete ${esc(j.job.name||'job')}" style="width:auto">✕</button></li>`).join(''):'<li class="hint">No saved jobs yet.</li>';
@@ -1259,7 +1356,7 @@ function pieceFlats(p,pi){
   }
   const g=T[p.type].geom(q);
   for(const pl of g.plates)push({polys:[pl.outline,...pl.holes],circles:pl.circles.slice(),bends:[],btxt:'No bends'},p.type==='plate'?'sheet':'plate');
-  for(const fp of g.flatPlates||[])push({polys:[fp.outline],circles:fp.circles.slice(),bends:[],btxt:'No bends',gauge:fp.gauge},fp.name,fp.qty);
+  for(const fp of g.flatPlates||[])push({polys:[fp.outline],circles:fp.circles.slice(),bends:(fp.bends||[]).map(b=>b.map(v=>v.slice())),btxt:fp.btxt||'No bends',gauge:fp.gauge},fp.name,fp.qty);
   const placed=new Set();
   g.parts.forEach(s=>{if(s.noFlat||s.ghost)return;
     if(!s.closed){push(stripFlat(s.b,s.t,s.allow,p,s.creases,s.soft,s.roll),s.name);return}
@@ -1375,14 +1472,16 @@ function init(){
   $('airBar').addEventListener('click',e=>{const b=e.target.closest('[data-air]');if(!b)return;if(b.dataset.air==='open')openAir();else airNext()});
   $('airForm').addEventListener('input',airInput);
   $('airForm').addEventListener('focusin',()=>pushUndo(),{once:false});
-  $('airTerms').addEventListener('input',e=>{if(e.target.dataset.end)airInput(e)});$('airTerms').addEventListener('change',e=>{if(e.target.type==='checkbox')airInput(e)});
+  $('airTerms').addEventListener('input',e=>{if(e.target.dataset.end)airInput(e)});
+  $('airTerms').addEventListener('click',e=>{const b=e.target.closest('[data-addcap]');if(!b)return;const [id,k]=b.dataset.addcap.split(':'),i=job.pieces.findIndex(p=>p.id===id);if(i>=0){capEnd(i,k);airDlgRefresh(true)}});$('airTerms').addEventListener('change',e=>{if(e.target.type==='checkbox')airInput(e)});
   $('airDone').addEventListener('click',()=>$('airDlg').close());
   $('airOff').addEventListener('click',()=>{pushUndo();job.air.cfm=null;job.air.tons='';$('airDlg').close();update();say('Airflow is off. Your outlet settings are kept if you turn it back on.')});
   $('pAir').addEventListener('click',e=>{const b=e.target.closest('[data-airfix]');if(b)airFix(+b.dataset.airfix)});
   $('pwarn').addEventListener('click',e=>{const b=e.target.closest('[data-fix]');if(b)applyFix(+b.dataset.fix);if(e.target.dataset.ends){pushUndo();cur().ends='tdc';renderEditor();update()}});
   document.querySelector('.steps').addEventListener('click',e=>{const b=e.target.closest('[data-step]');if(b)step(b.dataset.step)});
+  $('capBtn').addEventListener('click',()=>{if(moveMode)setMoveMode(false);if(holeMode)setHoleMode(false);const k=$('capBtn').dataset.end;if(k)capEnd(job.sel,k)});
   $('rotBtn').addEventListener('click',()=>{if(moveMode)setMoveMode(false);if(holeMode)setHoleMode(false);if(pop&&pop.kind==='rot')closePop();else openRot()});
-  $('placeBox').addEventListener('click',e=>{if(e.target.id==='atMove')setMoveMode(true);if(e.target.id==='atRot')openRot();if(e.target.id==='atClear'){pushUndo();delete cur().at;renderPlace();update()}});
+  $('placeBox').addEventListener('click',e=>{if(e.target.id==='atMove')setMoveMode(true);if(e.target.id==='atRot')openRot();if(e.target.id==='atClear'){pushUndo();delete cur().at;renderEditor();update()}const cb=e.target.closest('[data-capend]');if(cb)capEnd(job.sel,cb.dataset.capend)});
   $('placeBox').addEventListener('focusin',e=>{if(e.target.dataset.at)pushUndo()});
   $('placeBox').addEventListener('input',e=>{const k=e.target.dataset.at,a=cur().at;if(!k||!a)return;const v=k==='r'?+e.target.value:parse(e.target.value);if(isFinite(v)){a[k]=v;delete a.mate;if(k==='r'){delete a.d;delete a.u}update()}});
   $('pop').addEventListener('input',popInput);
