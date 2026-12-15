@@ -93,7 +93,7 @@ fieldset.tap button{margin-top:8px}
 #airBar{position:absolute;left:0;right:0;top:0;z-index:5;display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:6px 10px;background:#0b1a12;color:#fff;border-bottom:2px solid #22c55e;font-size:15px}
 #airBar.off{background:rgba(11,26,18,.85)}
 #airBar b{color:#86efac;text-transform:uppercase;letter-spacing:.06em;font-size:13px;margin-right:6px}
-#airBar .lg{display:flex;gap:10px;flex-wrap:wrap;font-weight:600;align-items:center}#airBar em{font-style:normal}#airBar .ph{display:none}@media(max-width:600px){#airBar .ph{display:inline}}
+#airBar .lg{display:flex;gap:10px;flex-wrap:wrap;font-weight:600;align-items:center}#airBar em{font-style:normal}#airBar .st{padding:1px 8px;border-radius:999px;border:1px solid #86efac}#airBar .st.a-warnt{border-color:#f2b33d;color:#fcd34d}#airBar .st.a-badt{background:#e5484d;border-color:#e5484d;color:#fff}#airBar .ph{display:none}@media(max-width:600px){#airBar .ph{display:inline}}
 #airBar .lg i,.airdot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:4px;vertical-align:-1px}
 .a-ok:is(i,.airdot){background:#5cc98a}.a-warn:is(i,.airdot){background:#f2b33d}.a-bad:is(i,.airdot){background:#e5484d}.airdot.a-none{background:#9ca3af}
 #airBar .ab{margin-left:auto;display:flex;gap:6px}

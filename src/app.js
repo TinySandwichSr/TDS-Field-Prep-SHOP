@@ -425,7 +425,7 @@ const SYS_N={res:'Residential, ACCA Manual D (IRC M1601.1)',com:'Commercial, ASH
 const T24_RET={'1.5':[16,[12,10],500],'2':[18,[14,12],600],'2.5':[20,[14,14],800],'3':[0,[16,14],900],'3.5':[0,[16,16],1000],'4':[0,[18,18],1200],'5':[0,[20,20],1500]};
 function newAir(){return {cfm:null,tons:'',unit:'',esp:null,sys:'res',kind:'supply',src:'',fr:0.08,tel:null,loss:null,ca:false,ends:{}}}
 // Manual D design friction rate = available static pressure x 100 / total effective length (ASP = unit static minus coil, filter, grilles, dampers)
-function airRate(A){const asp=A.esp!=null&&A.loss!=null?A.esp-A.loss:null;return asp>0&&A.tel>0?{r:asp*100/A.tel,from:'unit'}:{r:A.fr,from:'typed'}}
+function airRate(A,telAuto){const asp=A.esp!=null&&A.loss!=null?A.esp-A.loss:null,tel=A.tel>0?A.tel:telAuto>0?telAuto:0;return asp>0&&tel>0?{r:asp*100/tel,from:'unit',tel,auto:!(A.tel>0)}:{r:A.fr,from:'typed'}}
 function cleanAir(a){const o=newAir();if(!a||typeof a!=='object')return o;
   const num=(v,lo,hi)=>{if(v===null||v===''||v===undefined)return null;v=+v;return isFinite(v)&&v>=lo&&v<=hi?v:null};
   o.cfm=num(a.cfm,1,200000);o.esp=num(a.esp,0,10);o.tel=num(a.tel,1,5000);o.loss=num(a.loss,0,10);o.ca=!!a.ca;o.fr=num(a.fr,0.01,1)||0.08;o.unit=String(a.unit||'').slice(0,120);
@@ -491,14 +491,21 @@ function airCalc(){
   // a branch feeds one outlet; anything feeding two or more is trunk (Manual D)
   for(let j=order.length-1;j>=0;j--){const n=order[j];n.cfm=n.terms.reduce((s,t)=>s+t.cfm,0)+n.kids.reduce((s,c)=>s+c.cfm,0);
     n.nt=n.terms.filter(t=>t.cfm>0).length+n.kids.reduce((s,c)=>s+c.nt,0);n.branch=n.nt<=1}
-  const LIM=AIR_LIM[A.sys],RT=airRate(A),rate=RT.r,kind=A.kind;R.rate=rate;R.rateFrom=RT.from;
+  // static pressure: does the unit have the push for this run? (needs the flows, not the limits)
+  if(R.terms.length&&R.total>0){const S=airStatic(R,src);R.st=S;S.asp=A.esp!=null?A.esp-(A.loss||0):null;S.noLoss=A.esp!=null&&A.loss==null;
+    // effective length of the longest run: each loss turned into feet of that piece's duct (Manual D's TEL)
+    S.tel=S.path.reduce((L,e)=>{const n=order.find(x=>x.i===e.i),src0=n&&n.g.ports.in.shape,so=n&&n.g.ports.out.shape,sm=n&&(areaOf(so)<areaOf(src0)?so:src0),fp=n&&n.cfm>0?fric(n.cfm,sm)/100:0;return L+(fp>0?e.loss/fp:0)},0);
+    if(S.asp!=null){const asp=S.asp;
+      if(S.dp>asp+0.005)R.msgs.push(`Static: the longest run (to ${S.to}) needs ${S.dp.toFixed(2)} in. w.c. The unit has ${asp.toFixed(2)} left${A.loss!=null?' after the coil, filter and grilles':''}. The blower will not deliver ${Math.round(A.cfm)} CFM; open up the biggest losses.`);
+      else if(S.dp>asp*0.85)R.msgs.push(`Static: the longest run uses ${S.dp.toFixed(2)} of ${asp.toFixed(2)} in. w.c. Tight, but it works.`)}}
+  const LIM=AIR_LIM[A.sys],RT=airRate(A,R.st&&R.st.tel),rate=RT.r,kind=A.kind;R.rate=rate;R.rateFrom=RT.from;
   if(A.esp!=null&&A.loss!=null&&A.esp-A.loss<=0)R.msgs.push(`The coil, filter and grille losses (${A.loss}) use up all of the unit's ${A.esp} in. static. Nothing is left to push air through the duct.`);
   const tons=+A.tons;
   if(A.ca&&tons>0&&kind==='supply'&&A.cfm/tons<350)R.msgs.push(`California Title 24 (150.0(m)13) needs at least 350 CFM per ton on ducted cooling. ${Math.round(A.cfm)} CFM on ${A.tons} ton is ${Math.round(A.cfm/tons)} per ton.`);
   if(A.ca&&kind==='return'&&T24_RET[A.tons]){const [one,two,gr]=T24_RET[A.tons];R.msgs.push(`California Title 24 return sizing for ${A.tons} ton (Table 150.0-${one?'B or ':''}C): ${one?`one ${one} in return, or `:''}two returns ${two[0]} in and ${two[1]} in, with ${gr} sq in of filter grille. Use this if the system's airflow and fan watts are not tested.`)}
   R.terms.forEach(t=>{t.v=t.cfm>0?fpm(t.cfm,t.s):0;const lm=LIM[kind+'B'];t.lvl=t.v>lm.m?'bad':t.v>lm.t?'warn':'ok'});
   order.forEach(n=>{if(n.p.type==='cap')return;const sh=[n.g.ports.in.shape,n.g.ports.out.shape],s=sh.reduce((a,b)=>areaOf(b)<areaOf(a)?b:a),cfm=n.cfm,lim=LIM[kind+(n.branch?'B':'T')];
-    const o={cfm,s,v:cfm>0?fpm(cfm,s):0,f:cfm>0?fric(cfm,s):0,branch:n.branch,lim,lvl:'ok',why:'',fix:null};
+    const o={cfm,s,v:cfm>0?fpm(cfm,s):0,f:cfm>0?fric(cfm,s):0,loss:n.loss||0,branch:n.branch,lim,lvl:'ok',why:'',fix:null};
     const role=`${A.sys==='res'?'residential':'commercial'} ${kind} ${n.branch?'branch':'trunk'}`;
     if(cfm<=0){o.lvl='none';o.why='No air: every opening past here is closed off.'}
     else if(o.v>lim.m){o.lvl='bad';o.why=`Too fast: ${Math.round(o.v)} FPM. ${A.sys==='res'?'Manual D':'The low velocity'} limit for a ${role} is ${lim.m}. It will be noisy and short the rooms past it.`}
@@ -511,8 +518,47 @@ function airCalc(){
   R.none=list.filter(n=>!seen.has(n)).map(n=>n.i);
   if(R.none.length)R.msgs.push(`${R.none.length} duct piece${R.none.length>1?'s are':' is'} not connected to the unit's air, so ${R.none.length>1?'they show':'it shows'} plain.`);
   return R}
+function airStaticLine(R){const S=R.st;if(!S)return '';const top=S.path.slice().sort((a,b)=>b.loss-a.loss).slice(0,3).filter(e=>e.loss>0.002).map(e=>`${e.i+1}. ${job.pieces[e.i].label||T[job.pieces[e.i].type].name} ${e.what} ${e.loss.toFixed(3)}`).join(', ');
+  return `Longest run (to ${S.to}): ${S.dp.toFixed(2)} in. w.c. through the duct and fittings`+(S.asp!=null?` of ${S.asp.toFixed(2)} available${S.noLoss?' (unit static; coil, filter and grille losses not entered)':''}`:' (enter the unit static to compare)')+`. Effective length ${Math.round(S.tel)} ft.`+(top?` Biggest losses: ${top}.`:'')}
+// ---------- static pressure along the run (ASHRAE fitting loss coefficients, Principles of HVAC fitting tables) ----------
+// loss = friction x length + C x velocity pressure, Pv = (V/4005)^2. Elbows: Fittings 3-1/3-2/3-5 with angle and Reynolds
+// factors. Transitions: Fitting 4-2 at 30 deg. Taps: Fitting 5-10 branch (Cc,b on the main's velocity pressure), 5-23 main.
+const lin=(xs,ys,x)=>{if(x<=xs[0])return ys[0];for(let i=1;i<xs.length;i++)if(x<=xs[i])return ys[i-1]+(ys[i]-ys[i-1])*(x-xs[i-1])/(xs[i]-xs[i-1]);return ys[ys.length-1]};
+const K_TH=a=>lin([0,20,30,45,60,75,90,110,130,150,180],[0,.31,.45,.6,.78,.9,1,1.13,1.2,1.28,1.4],a);
+const K_RE=re=>lin([1e4,2e4,3e4,4e4,6e4,8e4,1e5,1.4e5],[1.4,1.26,1.19,1.14,1.09,1.06,1.04,1],re);
+const C_GORE={5:[.46,.33,.24,.19],4:[.5,.37,.27,.24],3:[.54,.42,.34,.33]}; // r/D .75 1 1.5 2
+const C_RELB=(r,hw)=>{const a=lin([.5,.75,1,1.5,2],[1.2,.44,.21,.17,.15],hw),b=lin([.5,.75,1,1.5,2],[1.1,.4,.19,.15,.14],hw);return lin([1,1.5],[a,b],r)};
+const C_TRANS=ar=>ar>=1?0:lin([.06,.1,.25,.5,1],[.4,.36,.22,.15,0],ar); // Ao/A1, smaller over larger
+const C_BR=vr=>lin([0,.2,.4,.6,.8,1,1.2,1.4,1.6,1.8,2],[1,1.03,1.08,1.18,1.33,1.56,1.86,2.2,2.6,3,3.4],vr);
+const C_MAIN=vr=>lin([0,.1,.2,.3,.4,.5,.6,.8,1],[.4,.32,.26,.2,.14,.1,.06,.02,0],vr);
+const pv=v=>Math.pow(v/4005,2);
+function pieceLoss(n,cfm){const p=n.p,q=n.q,o={f:0,c:0,len:0,what:''};if(cfm<=0)return o;
+  const si=n.g.ports.in.shape,so=n.g.ports.out.shape,small=areaOf(so)<areaOf(si)?so:si,big=small===so?si:so,v=fpm(cfm,small),re=8.56*eqDia(small)*v;
+  const len=p.type==='elbow'?(q.R+q.W/2)*q.A*D2R:p.type==='relbow'?q.Rc*q.A*D2R:(q.L||0);
+  o.len=len;o.f=fric(cfm,small)*len/12/100;
+  if(p.type==='relbow'){const g=Math.max(3,Math.min(5,Math.round(q.n)));o.c=lin([.75,1,1.5,2],C_GORE[g],q.Rc/q.D)*K_TH(q.A)*K_RE(re)*pv(v);o.what=`${Math.round(q.n)}-gore elbow`}
+  else if(p.type==='elbow'){o.c=C_RELB((q.R+q.W/2)/q.W,q.H/q.W)*K_TH(q.A)*K_RE(re)*pv(v);o.what='radius elbow'}
+  else if(['trans','s2r','reducer'].includes(p.type)){o.c=C_TRANS(areaOf(small)/areaOf(big))*pv(v);o.what='transition'}
+  return o}
+// longest pressure path from the unit to an outlet; returns {dp, to, list:[{i,loss,what}]}
+function airStatic(R,src){const best={dp:-1,to:'',path:[]};
+  (function go(n,dp,path){const o=pieceLoss(n,n.cfm);let here=dp+o.f+o.c;const lp=path.concat([{i:n.i,loss:o.f+o.c,what:o.what||'duct'}]);n.loss=o.f+o.c;
+    const sin=n.g.ports.in.shape,vc=fpm(n.cfm,sin);
+    // taps on this piece, in order along it: the main loses a little at each, the branch pays the takeoff
+    const taps=n.ports.filter(k=>k[0]==='t').map(k=>({k,t:n.q.taps[+k.slice(1)],L:n.link[k]})).sort((a,b)=>a.t.at-b.t.at);
+    let qc=n.cfm,mainLoss=0;
+    for(const tp of taps){const term=n.terms.find(t=>t.k===tp.k),qb=tp.L&&tp.L.n.up===n?tp.L.n.cfm:term?term.cfm:0;if(qb<=0)continue;
+      const vcx=fpm(qc,sin),sb=tp.L&&tp.L.n.up===n?tp.L.n.g.ports.in.shape:term.s,vb=fpm(qb,sb),cb=C_BR(vcx>0?vb/vcx:0)*pv(vcx);
+      const at=here+mainLoss+cb;
+      if(tp.L&&tp.L.n.up===n)go(tp.L.n,at,lp.concat([{i:n.i,loss:cb,what:`tap ${+tp.k.slice(1)+1} takeoff`}]));
+      else if(at>best.dp){best.dp=at;best.to=term.label;best.path=lp.concat([{i:n.i,loss:cb,what:`tap ${+tp.k.slice(1)+1} takeoff`}])}
+      mainLoss+=C_MAIN(qc>0?(qc-qb)/qc:0)*pv(vcx);qc-=qb}
+    here+=mainLoss;const lp2=mainLoss>0.0005?lp.concat([{i:n.i,loss:mainLoss,what:'main past taps'}]):lp;
+    for(const c of n.kids)if(c.up===n&&!(n.ports.filter(k=>k[0]==='t').some(k=>n.link[k]&&n.link[k].n===c)))go(c,here,lp2);
+    for(const t of n.terms)if(t.k[0]!=='t'&&here>best.dp){best.dp=here;best.to=t.label;best.path=lp2}})(src,0,[]);
+  return best}
 const airCount=R=>{const c={ok:0,warn:0,bad:0};Object.values(R.pc).forEach(o=>{if(c[o.lvl]!=null)c[o.lvl]++});return c};
-const airLine=o=>`${Math.round(o.cfm)} CFM · ${Math.round(o.v)} FPM · ${o.f.toFixed(2)} in. per 100 ft · ${o.branch?'branch':'trunk'}`;
+const airLine=o=>`${Math.round(o.cfm)} CFM · ${Math.round(o.v)} FPM · ${o.f.toFixed(2)} in. per 100 ft · loses ${(o.loss||0).toFixed(3)} in. · ${o.branch?'branch':'trunk'}`;
 const AIR_CHK={ok:'OK',warn:'Check',bad:'Too fast',none:'No air'};
 
 // ---------- job state ----------
@@ -1124,7 +1170,7 @@ function airBarUI(){const bar=$('airBar'),runs=job.pieces.filter(p=>RUN_TYPES.in
   const A=job.air;bar.classList.toggle('off',!airOn());
   if(!airOn()){bar.innerHTML=`<span><b>Airflow</b>Enter the unit's CFM to check every duct size</span><span class="ab"><button class="pri" data-air="open">Add airflow</button></span>`;airH();return}
   const c=airCount(airNow),probs=c.warn+c.bad;
-  bar.innerHTML=`<span><b>Airflow</b>${Math.round(A.cfm)} CFM ${esc(A.kind)}</span><span class="lg"><span><i class="a-ok"></i>${c.ok}<em> OK</em></span><span><i class="a-warn"></i>${c.warn}<em> check</em></span><span><i class="a-bad"></i>${c.bad}<em> too fast</em></span></span>`+
+  bar.innerHTML=`<span><b>Airflow</b>${Math.round(A.cfm)} CFM ${esc(A.kind)}</span><span class="lg"><span><i class="a-ok"></i>${c.ok}<em> OK</em></span><span><i class="a-warn"></i>${c.warn}<em> check</em></span><span><i class="a-bad"></i>${c.bad}<em> too fast</em></span>${airNow.st&&airNow.st.asp!=null?`<span class="st ${airNow.st.dp>airNow.st.asp+0.005?'a-badt':airNow.st.dp>airNow.st.asp*0.85?'a-warnt':''}">Static ${airNow.st.dp.toFixed(2)} / ${airNow.st.asp.toFixed(2)}<em> in.</em></span>`:''}</span>`+
     `<span class="ab">${probs?`<button data-air="next">Next<em> problem</em></button>`:''}<button class="pri" data-air="open"><em>Unit and outlets</em><span class="ph">Edit unit</span></button></span>`;airH()}
 const airH=()=>requestAnimationFrame(()=>$('view').style.setProperty('--airH',$('airBar').offsetHeight+'px'));
 function airNext(){const L=Object.entries(airNow.pc).filter(([,o])=>o.lvl==='bad').concat(Object.entries(airNow.pc).filter(([,o])=>o.lvl==='warn'));if(!L.length)return;
@@ -1140,15 +1186,15 @@ function openAir(){const A=job.air;
     <label for="a_src">Piece on the unit (where the air starts)</label><select id="a_src" data-a="src">${airSrcOpts()}</select>
     <label class="chk"><input type="checkbox" id="a_ca" data-a="ca"${A.ca?' checked':''}> Job is in California (Title 24 checks)</label>
     <details class="more"${A.tel||A.loss!=null?' open':''}><summary>Friction rate (Manual D)</summary>
-    <p class="hint">Manual D sets the friction rate from the unit: (unit static − coil, filter, grille and damper losses) × 100 ÷ total effective length of the longest run. Fill in both to use it. Otherwise the typed rate below is used.</p>
+    <p class="hint">Manual D sets the friction rate from the unit: (unit static − coil, filter, grille and damper losses) × 100 ÷ total effective length of the longest run. Enter the unit static above and the losses here; the app measures the effective length from the model (duct plus fittings) unless you type one. Otherwise the typed rate below is used.</p>
     <div class="row"><div><label for="a_loss">Coil, filter, grilles, dampers (in. w.c.)</label><input id="a_loss" data-a="loss" inputmode="decimal" placeholder="from the spec sheets" value="${A.loss!=null?esc(String(A.loss)):''}"></div>
-    <div><label for="a_tel">Total effective length (ft)</label><input id="a_tel" data-a="tel" inputmode="decimal" placeholder="longest run + fittings" value="${A.tel?esc(String(A.tel)):''}"></div></div>
+    <div><label for="a_tel">Total effective length (ft)</label><input id="a_tel" data-a="tel" inputmode="decimal" placeholder="blank = measured from the model" value="${A.tel?esc(String(A.tel)):''}"></div></div>
     <label for="a_fr">Typed friction rate (in. w.c. per 100 ft)</label><input id="a_fr" data-a="fr" inputmode="decimal" value="${esc(String(A.fr))}">
     <p class="hint" id="a_rate"></p></details>
     <details class="more"><summary>Speed limits and sources</summary><div id="airLim"></div></details>`;
   airDlgRefresh(true);if(!$('airDlg').open)$('airDlg').showModal();if(!A.cfm)setTimeout(()=>$('a_cfm').focus(),50)}
 function airDlgRefresh(rebuild){const R=airCalc(),A=job.air,L=AIR_LIM[A.sys];
-  if($('a_rate')){const RT=airRate(A);$('a_rate').textContent=RT.from==='unit'?`Design friction rate from the unit: ${RT.r.toFixed(3)} in. per 100 ft.`:'Using the typed rate. 0.08 is a common starting point; Manual D warns that a fixed 0.10 tends to undersize ducts.'}
+  if($('a_rate')){const RT=airRate(A,R.st&&R.st.tel);$('a_rate').textContent=RT.from==='unit'?`Design friction rate from the unit: ${RT.r.toFixed(3)} in. per 100 ft (${Math.round(RT.tel)} ft effective length${RT.auto?', measured from the model':''}).`:'Using the typed rate. 0.08 is a common starting point; Manual D warns that a fixed 0.10 tends to undersize ducts.'}
   if($('airLim'))$('airLim').innerHTML=`<table class="airtbl"><thead><tr><th>${A.sys==='res'?'Residential':'Commercial'}</th><th class="c">Target FPM</th><th class="c">Max FPM</th></tr></thead><tbody>${[['supplyT','Supply trunk'],['supplyB','Supply branch'],['returnT','Return trunk'],['returnB','Return branch']].map(([k,n])=>`<tr><td>${n}</td><td class="c">${L[k].t}</td><td class="c">${L[k].m}</td></tr>`).join('')}</tbody></table><p class="hint">${A.sys==='res'?'Max: ACCA Manual D (supply 900, return 700), required by IRC M1601.1 and IMC 603.2. Targets are usual design practice, not code.':'IMC 603.2 sizes commercial duct by the ASHRAE Fundamentals Handbook. Low velocity systems run up to 2000 FPM; mains 1000 to 1500, branches 500 to 600 are typical.'} No code sets a minimum speed, so under ${L.low} FPM only suggests a smaller size.</p>`;
   if(!R.on){$('airTerms').innerHTML='<p class="hint">Enter the unit CFM or pick tons first.</p>';$('airSum').innerHTML='';return}
   if(rebuild||$('airTerms').querySelectorAll('[data-end]').length!==R.terms.length||$('airTerms').querySelectorAll('[data-open]').length!==R.caps.length){
@@ -1157,7 +1203,7 @@ function airDlgRefresh(rebuild){const R=airCalc(),A=job.air,L=AIR_LIM[A.sys];
       R.caps.map(t=>`<div class="aterm cap"><span>${esc(t.label)}<small>${esc(shapeTxt(t.s))}</small></span><span>closed</span><span></span><label><input type="checkbox" data-open="${esc(t.key)}" checked> Closed</label></div>`).join('')}
   else R.terms.forEach(t=>{const i=$('airTerms').querySelector(`[data-end="${t.key}"]`),f=$('airTerms').querySelector(`[data-fpm="${t.key}"]`);if(i)i.placeholder=Math.round(t.cfm);if(f){f.textContent=Math.round(t.v);f.className='fpm a-'+t.lvl}});
   const c=airCount(R);
-  $('airSum').innerHTML=`<p><b>${R.terms.length} open outlet${R.terms.length===1?'':'s'} · ${Math.round(R.total)} of ${Math.round(A.cfm)} CFM.</b> Duct pieces: <span class="airdot a-ok"></span>${c.ok} OK · <span class="airdot a-warn"></span>${c.warn} check · <span class="airdot a-bad"></span>${c.bad} too fast.</p>`+R.msgs.map(m=>`<p class="warn">${esc(m)}</p>`).join('')}
+  $('airSum').innerHTML=`<p><b>${R.terms.length} open outlet${R.terms.length===1?'':'s'} · ${Math.round(R.total)} of ${Math.round(A.cfm)} CFM.</b> Duct pieces: <span class="airdot a-ok"></span>${c.ok} OK · <span class="airdot a-warn"></span>${c.warn} check · <span class="airdot a-bad"></span>${c.bad} too fast.</p>`+(R.st?`<p>${esc(airStaticLine(R))}</p>`:'')+R.msgs.map(m=>`<p class="warn">${esc(m)}</p>`).join('')}
 function airInput(e){const t=e.target,A=job.air;
   if(t.dataset.a){const k=t.dataset.a;
     if(k==='cfm'){const v=parse(t.value);A.cfm=isFinite(v)&&v>0?v:null}
@@ -1193,15 +1239,15 @@ function pieceRows(p){
   if(p.note)r.push(['Notes',p.note]);return r;
 }
 // airflow for the print, the email and the text copy
-const airHead=A=>{const RT=airRate(A);return `${Math.round(A.cfm)} CFM ${A.kind}${A.tons?` (${A.tons} ton)`:''}`+(A.unit?` · ${A.unit}`:'')+(A.esp!=null?` · ${A.esp} in. w.c. unit static`:'')+` · ${SYS_N[A.sys]} · design friction ${RT.r.toFixed(3)} in. per 100 ft${RT.from==='unit'?` (Manual D: (${A.esp} − ${A.loss}) × 100 ÷ ${A.tel} ft TEL)`:''}`+(A.ca?' · California Title 24: ducts sealed and tested to 5% leakage or less (150.0(m)11)':'')};
-function airRows(R){return Object.entries(R.pc).map(([i,o])=>({i:+i,name:job.pieces[i].label||T[job.pieces[i].type].name,size:shapeTxt(o.s),cfm:Math.round(o.cfm),v:Math.round(o.v),f:o.f.toFixed(2),chk:AIR_CHK[o.lvl],lvl:o.lvl,why:o.why,fix:o.fix})).sort((a,b)=>({bad:0,warn:1,ok:2,none:3})[a.lvl]-({bad:0,warn:1,ok:2,none:3})[b.lvl]||a.i-b.i)}
+const airHead=(A,R)=>{const RT=airRate(A,R&&R.st&&R.st.tel);return `${Math.round(A.cfm)} CFM ${A.kind}${A.tons?` (${A.tons} ton)`:''}`+(A.unit?` · ${A.unit}`:'')+(A.esp!=null?` · ${A.esp} in. w.c. unit static`:'')+` · ${SYS_N[A.sys]} · design friction ${RT.r.toFixed(3)} in. per 100 ft${RT.from==='unit'?` (Manual D: (${A.esp} − ${A.loss}) × 100 ÷ ${Math.round(RT.tel)} ft TEL${RT.auto?', measured from the model':''})`:''}`+(A.ca?' · California Title 24: ducts sealed and tested to 5% leakage or less (150.0(m)11)':'')};
+function airRows(R){return Object.entries(R.pc).map(([i,o])=>({i:+i,name:job.pieces[i].label||T[job.pieces[i].type].name,size:shapeTxt(o.s),cfm:Math.round(o.cfm),v:Math.round(o.v),f:o.f.toFixed(2),loss:(o.loss||0).toFixed(3),chk:AIR_CHK[o.lvl],lvl:o.lvl,why:o.why,fix:o.fix})).sort((a,b)=>({bad:0,warn:1,ok:2,none:3})[a.lvl]-({bad:0,warn:1,ok:2,none:3})[b.lvl]||a.i-b.i)}
 function airHtml(R,cell){if(!R.on)return '';const A=job.air,rows=airRows(R),c=cell?` style="${cell}"`:'';
-  return `<table class="stack airtbl"${cell?' style="border-collapse:collapse;font-size:13px"':''}><thead><tr><th${c}>Piece</th><th${c}>Size</th><th${c}>CFM</th><th${c}>Speed (FPM)</th><th${c}>Friction (in./100 ft)</th><th${c}>Check</th></tr></thead><tbody>`+
-    rows.map(r=>`<tr><td${c}><b>${r.i+1}</b> ${esc(r.name)}</td><td${c}>${esc(r.size)}</td><td${c}>${r.cfm}</td><td${c}>${r.v}</td><td${c}>${r.f}</td><td${c}><b>${esc(r.chk)}</b>${r.why&&r.lvl!=='ok'?`<br><small>${esc(r.why)}${r.fix?` Suggest ${esc(shapeTxt(r.fix))}.`:''}</small>`:''}</td></tr>`).join('')+`</tbody></table>`+
-    `<p><b>Outlets:</b> ${R.terms.map(t=>`${esc(t.label)} (${esc(shapeTxt(t.s))}) ${Math.round(t.cfm)} CFM${t.ov!=null?' set':''}`).join('; ')||'none open'}.${R.caps.length?` Closed: ${R.caps.map(t=>esc(t.label)).join('; ')}.`:''}</p>`+
+  return `<table class="stack airtbl"${cell?' style="border-collapse:collapse;font-size:13px"':''}><thead><tr><th${c}>Piece</th><th${c}>Size</th><th${c}>CFM</th><th${c}>Speed (FPM)</th><th${c}>Friction (in./100 ft)</th><th${c}>Loss (in. w.c.)</th><th${c}>Check</th></tr></thead><tbody>`+
+    rows.map(r=>`<tr><td${c}><b>${r.i+1}</b> ${esc(r.name)}</td><td${c}>${esc(r.size)}</td><td${c}>${r.cfm}</td><td${c}>${r.v}</td><td${c}>${r.f}</td><td${c}>${r.loss}</td><td${c}><b>${esc(r.chk)}</b>${r.why&&r.lvl!=='ok'?`<br><small>${esc(r.why)}${r.fix?` Suggest ${esc(shapeTxt(r.fix))}.`:''}</small>`:''}</td></tr>`).join('')+`</tbody></table>`+
+    (R.st?`<p><b>Static:</b> ${esc(airStaticLine(R))}</p>`:'')+`<p><b>Outlets:</b> ${R.terms.map(t=>`${esc(t.label)} (${esc(shapeTxt(t.s))}) ${Math.round(t.cfm)} CFM${t.ov!=null?' set':''}`).join('; ')||'none open'}.${R.caps.length?` Closed: ${R.caps.map(t=>esc(t.label)).join('; ')}.`:''}</p>`+
     R.msgs.map(m=>`<p class="warn"${cell?' style="color:#b3261e"':''}>${esc(m)}</p>`).join('')}
-function airText(R){if(!R.on)return '';return `\n\nAIRFLOW: ${airHead(job.air)}\n`+airRows(R).map(r=>`  ${r.i+1}. ${r.name} ${r.size}: ${r.cfm} CFM, ${r.v} FPM, ${r.f} in./100 ft, ${r.chk}${r.lvl!=='ok'&&r.why?' - '+r.why+(r.fix?' Suggest '+shapeTxt(r.fix)+'.':''):''}`).join('\n')+
-  '\n  Outlets: '+(R.terms.map(t=>`${t.label} ${Math.round(t.cfm)} CFM`).join('; ')||'none open')+R.msgs.map(m=>'\n  '+m).join('')}
+function airText(R){if(!R.on)return '';return `\n\nAIRFLOW: ${airHead(job.air,R)}\n`+airRows(R).map(r=>`  ${r.i+1}. ${r.name} ${r.size}: ${r.cfm} CFM, ${r.v} FPM, ${r.f} in./100 ft, loss ${r.loss}, ${r.chk}${r.lvl!=='ok'&&r.why?' - '+r.why+(r.fix?' Suggest '+shapeTxt(r.fix)+'.':''):''}`).join('\n')+
+  (R.st?'\n  Static: '+airStaticLine(R):'')+'\n  Outlets: '+(R.terms.map(t=>`${t.label} ${Math.round(t.cfm)} CFM`).join('; ')||'none open')+R.msgs.map(m=>'\n  '+m).join('')}
 function jobRows(){return [['Job',job.name||'–'],['Customer',job.cust||'–'],['Site',job.site||'–'],['Tech',[job.tech,job.phone].filter(Boolean).join(' · ')||'–'],['Needed by',job.need||'–'],['Pieces',`${job.pieces.length} line${job.pieces.length===1?'':'s'}, ${job.pieces.reduce((s,p)=>s+p.qty,0)} total`]].concat(airOn()?[['Airflow',`${Math.round(job.air.cfm)} CFM ${job.air.kind}, ${job.air.sys==='res'?'residential':'commercial'}`]]:[])}
 let imgs=[],runImg=null;
 const hasRun=()=>job.pieces.filter(p=>RUN_TYPES.includes(p.type)).length>1;
@@ -1212,7 +1258,7 @@ function renderPrint(){
     `<div class="jobinfo">${jobRows().map(([a,b])=>`<div>${a}<b>${esc(b)}</b></div>`).join('')}</div>`+
     (job.notes?`<p><b>Job notes:</b> ${esc(job.notes)}</p>`:'')+
     (runImg?`<div class="pcard"><h3>Duct run, assembled</h3><div style="padding:12px"><img src="${runImg}" alt="The duct pieces joined in order">${lay.msgs.map(x=>`<p class="warn">${esc(x.t||x)}</p>`).join('')}<p class="hint">Pieces join in list order. Numbers match the pieces below.${AR.on?' Colors show the airflow check: green OK, amber check, red too fast.':''}</p></div></div>`:'')+
-    (AR.on?`<div class="pcard"><h3>Airflow</h3><div style="padding:12px"><p><b>Unit:</b> ${esc(airHead(job.air))}</p>${airHtml(AR)}</div></div>`:'')+
+    (AR.on?`<div class="pcard"><h3>Airflow</h3><div style="padding:12px"><p><b>Unit:</b> ${esc(airHead(job.air,AR))}</p>${airHtml(AR)}</div></div>`:'')+
     job.pieces.map((p,i)=>{const {q,bad}=readPiece(p),g=bad.length?null:T[p.type].geom(q),w=bad.length?['Some sizes are missing.']:g.warn;
       const mr=g&&g.members.length?memberRows(g,p.qty):[];const pic=!bad.length&&p.type==='plate'?sheetSvg(q):imgs[i]?`<img src="${imgs[i]}" alt="3D view of ${esc(pName(p,i))}">`:'<div></div>';
       return `<div class="pcard"><h3>${esc(pName(p,i))}<span class="badge">×${p.qty}</span></h3><div class="pc">${pic}<div><table>${pieceRows(p).map(([a,b])=>`<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>${w.map(x=>`<p class="warn">${esc(x)}</p>`).join('')}</div></div>`+
@@ -1254,7 +1300,7 @@ async function sendMail(e){
     const html=`<div style="font-family:Arial,sans-serif;color:#111"><div style="background:#000;color:#fff;padding:12px 16px;border-bottom:4px solid #ff6b1a"><b style="font-size:20px">TDS Fabrication · Quote request</b></div>
 <h2 style="margin:16px 0 6px">${esc(job.name||'Untitled job')}</h2><p>${jobRows().map(([a,b])=>`${a}: <b>${esc(b)}</b>`).join('<br>')}</p>${job.notes?`<p><b>Job notes:</b> ${esc(job.notes)}</p>`:''}
 ${runImg?'<h3>Duct run, assembled</h3><p><img src="cid:attrun" alt="Duct run" width="600"></p>':''}
-${airOn()?`<h3 style="margin:18px 0 6px;border-left:6px solid #22c55e;padding-left:8px">Airflow</h3><p><b>Unit:</b> ${esc(airHead(job.air))}</p>${airHtml(airCalc(),cell)}`:''}
+${airOn()?`<h3 style="margin:18px 0 6px;border-left:6px solid #22c55e;padding-left:8px">Airflow</h3><p><b>Unit:</b> ${esc(airHead(job.air,airCalc()))}</p>${airHtml(airCalc(),cell)}`:''}
 ${job.pieces.map((p,i)=>`<h3 style="margin:18px 0 6px;border-left:6px solid #ff6b1a;padding-left:8px">${esc(pName(p,i))} &times;${p.qty}</h3>${imgs[i]?`<p><img src="cid:att${i}" alt="3D view" width="480"></p>`:''}<table style="border-collapse:collapse;font-size:13px">${pieceRows(p).map(([a,b])=>`<tr><td style="${cell};background:#f1f2f3"><b>${esc(a)}</b></td><td style="${cell}">${esc(b)}</td></tr>`).join('')}</table>`).join('')}
 <p>The job file is attached. Open it in Field Prep Shop to make the cut files.</p><p style="color:#666;font-size:12px">Sizes in inches. ${COPY}</p></div>`;
     const att=[];
