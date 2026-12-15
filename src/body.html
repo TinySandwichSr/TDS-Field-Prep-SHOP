@@ -37,6 +37,7 @@
       <div id="splitBox"><label for="pSplit">Made in</label><select id="pSplit"></select></div>
     </details>
     <label for="pNote">Notes for the shop</label><textarea id="pNote" class="note" placeholder="Liner, access door, anything special"></textarea>
+    <div id="pAir"></div>
     <div id="pwarn"></div>
     <div class="btns"><button id="dupBtn">Duplicate</button><button id="upBtn" aria-label="Move up">↑</button><button id="dnBtn" aria-label="Move down">↓</button><button id="delBtn">Delete</button></div>
   </fieldset>
@@ -46,6 +47,7 @@
 
 <section class="view">
   <div id="view"><div id="loading">Loading 3D view…</div>
+    <div id="airBar" hidden></div>
     <div class="vbar"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button data-v="iso" aria-label="Reset view">Reset</button><button data-v="top">Top</button><button data-v="side">Side</button><button id="tagBtn" aria-pressed="true">Labels</button><button id="allBtn" aria-pressed="true">Assembly</button></div>
     <div class="abar"><button id="addBtn2" class="pri">+ Part</button><button id="holeBtn" aria-pressed="false">Add hole</button><button id="moveBtn" aria-pressed="false">Move / mate</button><button id="rotBtn">Rotate / align</button><button id="rmBtn">Remove</button><button id="undoBtn" disabled>Undo</button></div>
     <div id="hint" class="tapHint">Drag to spin · pinch to zoom · tap a part to pick it</div>
@@ -149,6 +151,15 @@
     <li>Elbows have a <b>Turns</b> setting: left, right, up or down.</li>
     <li>If two pieces don't match where they join, the app tells you.</li>
   </ul>
+  <h3>Check the airflow</h3>
+  <ol>
+    <li>Tap <b>Add airflow</b> on the bar across the top of the 3D view.</li>
+    <li>Enter what is on the unit's nameplate or spec sheet: its rated CFM (or pick tons, 400 CFM each), the available static, and residential or commercial.</li>
+    <li>The air starts at the first duct piece (or the one you pick) and splits at every open end and tap by size. Type a CFM where you know what a room needs. Check <b>Closed</b> for a capped trunk end or a plenum top.</li>
+    <li>Every duct piece turns <b>green</b> (good), <b>amber</b> (check it) or <b>red</b> (too fast and noisy). Tap <b>Next problem</b> to jump to each one. Tap a piece to see its CFM, speed and friction; where a better size exists, <b>Change to</b> swaps it in one tap.</li>
+    <li>The unit data and the airflow table go out with the quote.</li>
+  </ol>
+  <p class="hint">Speed limits follow ACCA Manual D for residential (700 FPM trunk, 600 FPM branch targets) and common SMACNA low pressure practice for commercial. Friction uses the ASHRAE duct friction method for galvanized duct.</p>
   <h3>Standards are built in</h3>
   <ul>
     <li>Gauge picks itself from the size (low pressure, SMACNA style) unless you pick one.</li>
@@ -186,6 +197,14 @@
 <!--#SHOP--><dialog id="flatDlg" class="flatdlg"><h2 style="margin-top:4px" id="flatT"></h2><p class="hint" id="flatInfo"></p>
 <div id="flatBox"></div><p class="hint"><span style="color:#b91c1c;font-weight:700">Red</span> = cut line (includes seam and end allowances) · <span style="color:#2563eb;font-weight:700">Blue dashes</span> = bend</p>
 <div class="btns"><button id="flatPrev">‹ Previous</button><button id="flatNext">Next ›</button><button id="flatSave" class="pri">Save DXF</button><button id="flatClose">Close</button></div><p class="hint" id="flatMsg"></p></dialog><!--#END-->
+<dialog id="airDlg" class="airdlg"><h2 style="margin-top:4px">Airflow</h2>
+<p class="hint">Enter what is on the unit's nameplate or spec sheet. The app sends that air down the run, splits it at every open end and tap by size, and checks each duct's speed.</p>
+<div id="airForm"></div>
+<h3 style="margin:14px 0 4px">Outlets and taps</h3>
+<p class="hint">Split by size automatically. Type a CFM if you know what a room needs. Check <b>Closed</b> for an end that gets capped or a plenum top.</p>
+<div id="airTerms"></div>
+<div id="airSum"></div>
+<div class="btns"><button id="airOff">Turn airflow off</button><button id="airDone" class="pri">Done</button></div></dialog>
 <dialog id="pasteDlg"><h2 style="margin-top:4px">Paste job</h2>
 <textarea id="pasteTxt"></textarea>
 <div class="btns"><button id="pasteOk" class="pri">Load</button><button id="pasteClose">Close</button></div></dialog>
