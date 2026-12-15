@@ -412,14 +412,23 @@ const RUN_TYPES=TYPES.filter(k=>T[k].grp==='Duct'||T[k].grp==='Fittings and unio
 // unit and splits at every open end and tap in proportion to what that opening carries at equal friction
 // (Q ~ D^2.64), unless the tech types a CFM for an outlet or closes it off.
 const TONS=['1.5','2','2.5','3','3.5','4','5','6','7.5','8.5','10','12.5','15','20','25'];
-// target / max velocity in FPM, and the low end where a duct is oversized. Manual D residential, SMACNA / ASHRAE low pressure commercial.
-const AIR_LIM={res:{supplyT:{t:700,m:900},supplyB:{t:600,m:900},returnT:{t:600,m:700},returnB:{t:400,m:600},low:300},
-  com:{supplyT:{t:1000,m:1500},supplyB:{t:600,m:1000},returnT:{t:800,m:1200},returnB:{t:600,m:900},low:300}};
-const SYS_N={res:'Residential (ACCA Manual D)',com:'Commercial (SMACNA low pressure)'};
-function newAir(){return {cfm:null,tons:'',unit:'',esp:null,sys:'res',kind:'supply',src:'',fr:0.08,ends:{}}}
+// Velocity in FPM: t = usual design target (amber above), m = limit (red above). Checked Dec 2026:
+// Residential: IRC M1601.1 and IMC 603.2 require ACCA Manual D. Manual D maximums: supply 900, return 700.
+//   Targets are common Manual D design practice (supply trunk 700, branch 600; return 600), not code limits.
+// Commercial: IMC 603.2 sizes by the ASHRAE Fundamentals Handbook (SMACNA covers construction, IMC 603.4).
+//   Low velocity systems run up to 2000 FPM; public buildings: mains 1000-1500, branches 500-600.
+// There is no code minimum speed, so an oversized duct is a suggestion, never a warning.
+const AIR_LIM={res:{supplyT:{t:700,m:900},supplyB:{t:600,m:900},returnT:{t:600,m:700},returnB:{t:600,m:700},low:300},
+  com:{supplyT:{t:1500,m:2000},supplyB:{t:600,m:1000},returnT:{t:1500,m:2000},returnB:{t:600,m:1000},low:300}};
+const SYS_N={res:'Residential, ACCA Manual D (IRC M1601.1)',com:'Commercial, ASHRAE Fundamentals (IMC 603.2)'};
+// California Title 24 Part 6 (2022), single family: Table 150.0-B (one return) and 150.0-C (two returns), by cooling tons
+const T24_RET={'1.5':[16,[12,10],500],'2':[18,[14,12],600],'2.5':[20,[14,14],800],'3':[0,[16,14],900],'3.5':[0,[16,16],1000],'4':[0,[18,18],1200],'5':[0,[20,20],1500]};
+function newAir(){return {cfm:null,tons:'',unit:'',esp:null,sys:'res',kind:'supply',src:'',fr:0.08,tel:null,loss:null,ca:false,ends:{}}}
+// Manual D design friction rate = available static pressure x 100 / total effective length (ASP = unit static minus coil, filter, grilles, dampers)
+function airRate(A){const asp=A.esp!=null&&A.loss!=null?A.esp-A.loss:null;return asp>0&&A.tel>0?{r:asp*100/A.tel,from:'unit'}:{r:A.fr,from:'typed'}}
 function cleanAir(a){const o=newAir();if(!a||typeof a!=='object')return o;
   const num=(v,lo,hi)=>{if(v===null||v===''||v===undefined)return null;v=+v;return isFinite(v)&&v>=lo&&v<=hi?v:null};
-  o.cfm=num(a.cfm,1,200000);o.esp=num(a.esp,0,10);o.fr=num(a.fr,0.01,1)||0.08;o.unit=String(a.unit||'').slice(0,120);
+  o.cfm=num(a.cfm,1,200000);o.esp=num(a.esp,0,10);o.tel=num(a.tel,1,5000);o.loss=num(a.loss,0,10);o.ca=!!a.ca;o.fr=num(a.fr,0.01,1)||0.08;o.unit=String(a.unit||'').slice(0,120);
   o.sys=a.sys==='com'?'com':'res';o.kind=a.kind==='return'?'return':'supply';o.src=typeof a.src==='string'?a.src.slice(0,20):'';
   o.tons=TONS.includes(String(a.tons))?String(a.tons):'';
   if(a.ends&&typeof a.ends==='object')for(const [k,v] of Object.entries(a.ends).slice(0,400)){if(!/^\w{1,20}:(in|out|t\d{1,2})$/.test(k))continue;
@@ -482,17 +491,21 @@ function airCalc(){
   // a branch feeds one outlet; anything feeding two or more is trunk (Manual D)
   for(let j=order.length-1;j>=0;j--){const n=order[j];n.cfm=n.terms.reduce((s,t)=>s+t.cfm,0)+n.kids.reduce((s,c)=>s+c.cfm,0);
     n.nt=n.terms.filter(t=>t.cfm>0).length+n.kids.reduce((s,c)=>s+c.nt,0);n.branch=n.nt<=1}
-  const LIM=AIR_LIM[A.sys],rate=A.fr,kind=A.kind;
+  const LIM=AIR_LIM[A.sys],RT=airRate(A),rate=RT.r,kind=A.kind;R.rate=rate;R.rateFrom=RT.from;
+  if(A.esp!=null&&A.loss!=null&&A.esp-A.loss<=0)R.msgs.push(`The coil, filter and grille losses (${A.loss}) use up all of the unit's ${A.esp} in. static. Nothing is left to push air through the duct.`);
+  const tons=+A.tons;
+  if(A.ca&&tons>0&&kind==='supply'&&A.cfm/tons<350)R.msgs.push(`California Title 24 (150.0(m)13) needs at least 350 CFM per ton on ducted cooling. ${Math.round(A.cfm)} CFM on ${A.tons} ton is ${Math.round(A.cfm/tons)} per ton.`);
+  if(A.ca&&kind==='return'&&T24_RET[A.tons]){const [one,two,gr]=T24_RET[A.tons];R.msgs.push(`California Title 24 return sizing for ${A.tons} ton (Table 150.0-${one?'B or ':''}C): ${one?`one ${one} in return, or `:''}two returns ${two[0]} in and ${two[1]} in, with ${gr} sq in of filter grille. Use this if the system's airflow and fan watts are not tested.`)}
   R.terms.forEach(t=>{t.v=t.cfm>0?fpm(t.cfm,t.s):0;const lm=LIM[kind+'B'];t.lvl=t.v>lm.m?'bad':t.v>lm.t?'warn':'ok'});
   order.forEach(n=>{if(n.p.type==='cap')return;const sh=[n.g.ports.in.shape,n.g.ports.out.shape],s=sh.reduce((a,b)=>areaOf(b)<areaOf(a)?b:a),cfm=n.cfm,lim=LIM[kind+(n.branch?'B':'T')];
     const o={cfm,s,v:cfm>0?fpm(cfm,s):0,f:cfm>0?fric(cfm,s):0,branch:n.branch,lim,lvl:'ok',why:'',fix:null};
     const role=`${A.sys==='res'?'residential':'commercial'} ${kind} ${n.branch?'branch':'trunk'}`;
     if(cfm<=0){o.lvl='none';o.why='No air: every opening past here is closed off.'}
-    else if(o.v>lim.m){o.lvl='bad';o.why=`Too fast: ${Math.round(o.v)} FPM. Max for a ${role} is ${lim.m}. It will be noisy and short the rooms past it.`}
-    else if(o.v>lim.t){o.lvl='warn';o.why=`A bit fast: ${Math.round(o.v)} FPM. Target for a ${role} is ${lim.t} or less.`}
-    else if(o.f>rate*1.5){o.lvl='warn';o.why=`High friction: ${o.f.toFixed(2)} in. per 100 ft against a ${rate} design rate. The blower may not push the air through.`}
-    else if(o.v<LIM.low&&n.branch){o.lvl='warn';o.why=`Slow: ${Math.round(o.v)} FPM. This size is bigger than it needs to be for ${Math.round(cfm)} CFM.`}
-    if(o.lvl==='warn'||o.lvl==='bad'){const t=AIR_ONE.includes(n.p.type)?airSize(cfm,s,lim,rate):null;
+    else if(o.v>lim.m){o.lvl='bad';o.why=`Too fast: ${Math.round(o.v)} FPM. ${A.sys==='res'?'Manual D':'The low velocity'} limit for a ${role} is ${lim.m}. It will be noisy and short the rooms past it.`}
+    else if(o.v>lim.t){o.lvl='warn';o.why=`A bit fast: ${Math.round(o.v)} FPM. Under the ${lim.m} limit, but the usual design target for a ${role} is ${lim.t} or less.`}
+    else if(o.f>rate*1.25){o.lvl='warn';o.why=`High friction: ${o.f.toFixed(2)} in. per 100 ft against a ${rate.toFixed(2)} design rate${RT.from==='unit'?' (from the unit)':''}. The blower may not push the air through.`}
+    else if(o.v<LIM.low&&n.branch){o.slow=1;o.why=`Bigger than it needs to be: ${Math.round(o.v)} FPM. Fine for airflow (no code minimum), but a smaller size saves metal.`}
+    if(o.lvl==='warn'||o.lvl==='bad'||o.slow){const t=AIR_ONE.includes(n.p.type)?airSize(cfm,s,lim,rate):null;
       if(t&&shapeTxt(t)!==shapeTxt(s))o.fix=t}
     R.pc[n.i]=o});
   R.none=list.filter(n=>!seen.has(n)).map(n=>n.i);
@@ -1091,7 +1104,7 @@ function update(){
     return `<p class="warn">${esc(x.t)}${a?`<br><b>Standard fix:</b> ${esc(a.why)} <button class="pri" data-fix="${x.fix}">Add ${esc(a.label)}</button>`:''}</p>`}).join('');
   fixBarUI();airBarUI();{const oe=showAll&&!bad.length?openEnds(job.sel):[];$('capBtn').hidden=!oe.length;$('capBtn').dataset.end=oe.includes('out')?'out':oe[0]||''}
   const ao=showAll&&airNow.on&&!bad.length?airNow.pc[job.sel]:null;
-  const airH=ao?`<p class="airln a-${ao.lvl}"><b>Airflow:</b> ${esc(airLine(ao))}${ao.lvl==='ok'?' · OK':''}</p>${ao.why?`<p class="warn">${esc(ao.why)}${ao.fix?` <button class="pri" data-airfix="${job.sel}">Change to ${esc(shapeTxt(ao.fix))}</button>`:''}</p>`:''}`:'';
+  const airH=ao?`<p class="airln a-${ao.lvl}"><b>Airflow:</b> ${esc(airLine(ao))}${ao.lvl==='ok'?' · OK':''}</p>${ao.why?`<p class="${ao.lvl==='ok'?'hint':'warn'}">${esc(ao.why)}${ao.fix?` <button class="pri" data-airfix="${job.sel}">Change to ${esc(shapeTxt(ao.fix))}</button>`:''}</p>`:''}`:'';
   if($('pAir').innerHTML!==airH)$('pAir').innerHTML=airH; // keep the button in place so a tap right after typing still lands
   if(forceFit||!userMoved)setView(p.type==='plate'&&!showAll?'top':'iso');forceFit=false;
 }
@@ -1125,11 +1138,18 @@ function openAir(){const A=job.air;
     <div class="row"><div><label for="a_sys">Job type</label><select id="a_sys" data-a="sys">${opts([['res','Residential'],['com','Commercial']],A.sys)}</select></div>
     <div><label for="a_kind">This run is</label><select id="a_kind" data-a="kind">${opts([['supply','Supply'],['return','Return']],A.kind)}</select></div></div>
     <label for="a_src">Piece on the unit (where the air starts)</label><select id="a_src" data-a="src">${airSrcOpts()}</select>
-    <details class="more"><summary>More options</summary><label for="a_fr">Design friction rate (in. w.c. per 100 ft)</label><input id="a_fr" data-a="fr" inputmode="decimal" value="${esc(String(A.fr))}">
-    <p class="hint">0.08 is the common residential starting point (the duct calculator wheel setting). Speed limits used: ${A.sys==='res'?'Manual D residential':'SMACNA / ASHRAE low pressure'}.</p><div id="airLim"></div></details>`;
+    <label class="chk"><input type="checkbox" id="a_ca" data-a="ca"${A.ca?' checked':''}> Job is in California (Title 24 checks)</label>
+    <details class="more"${A.tel||A.loss!=null?' open':''}><summary>Friction rate (Manual D)</summary>
+    <p class="hint">Manual D sets the friction rate from the unit: (unit static − coil, filter, grille and damper losses) × 100 ÷ total effective length of the longest run. Fill in both to use it. Otherwise the typed rate below is used.</p>
+    <div class="row"><div><label for="a_loss">Coil, filter, grilles, dampers (in. w.c.)</label><input id="a_loss" data-a="loss" inputmode="decimal" placeholder="from the spec sheets" value="${A.loss!=null?esc(String(A.loss)):''}"></div>
+    <div><label for="a_tel">Total effective length (ft)</label><input id="a_tel" data-a="tel" inputmode="decimal" placeholder="longest run + fittings" value="${A.tel?esc(String(A.tel)):''}"></div></div>
+    <label for="a_fr">Typed friction rate (in. w.c. per 100 ft)</label><input id="a_fr" data-a="fr" inputmode="decimal" value="${esc(String(A.fr))}">
+    <p class="hint" id="a_rate"></p></details>
+    <details class="more"><summary>Speed limits and sources</summary><div id="airLim"></div></details>`;
   airDlgRefresh(true);if(!$('airDlg').open)$('airDlg').showModal();if(!A.cfm)setTimeout(()=>$('a_cfm').focus(),50)}
 function airDlgRefresh(rebuild){const R=airCalc(),A=job.air,L=AIR_LIM[A.sys];
-  if($('airLim'))$('airLim').innerHTML=`<table class="airtbl"><thead><tr><th>${A.sys==='res'?'Residential':'Commercial'}</th><th class="c">Target FPM</th><th class="c">Max FPM</th></tr></thead><tbody>${[['supplyT','Supply trunk'],['supplyB','Supply branch'],['returnT','Return trunk'],['returnB','Return branch']].map(([k,n])=>`<tr><td>${n}</td><td class="c">${L[k].t}</td><td class="c">${L[k].m}</td></tr>`).join('')}</tbody></table><p class="hint">Under ${L.low} FPM is flagged as bigger than it needs to be.</p>`;
+  if($('a_rate')){const RT=airRate(A);$('a_rate').textContent=RT.from==='unit'?`Design friction rate from the unit: ${RT.r.toFixed(3)} in. per 100 ft.`:'Using the typed rate. 0.08 is a common starting point; Manual D warns that a fixed 0.10 tends to undersize ducts.'}
+  if($('airLim'))$('airLim').innerHTML=`<table class="airtbl"><thead><tr><th>${A.sys==='res'?'Residential':'Commercial'}</th><th class="c">Target FPM</th><th class="c">Max FPM</th></tr></thead><tbody>${[['supplyT','Supply trunk'],['supplyB','Supply branch'],['returnT','Return trunk'],['returnB','Return branch']].map(([k,n])=>`<tr><td>${n}</td><td class="c">${L[k].t}</td><td class="c">${L[k].m}</td></tr>`).join('')}</tbody></table><p class="hint">${A.sys==='res'?'Max: ACCA Manual D (supply 900, return 700), required by IRC M1601.1 and IMC 603.2. Targets are usual design practice, not code.':'IMC 603.2 sizes commercial duct by the ASHRAE Fundamentals Handbook. Low velocity systems run up to 2000 FPM; mains 1000 to 1500, branches 500 to 600 are typical.'} No code sets a minimum speed, so under ${L.low} FPM only suggests a smaller size.</p>`;
   if(!R.on){$('airTerms').innerHTML='<p class="hint">Enter the unit CFM or pick tons first.</p>';$('airSum').innerHTML='';return}
   if(rebuild||$('airTerms').querySelectorAll('[data-end]').length!==R.terms.length||$('airTerms').querySelectorAll('[data-open]').length!==R.caps.length){
     $('airTerms').innerHTML=`<div class="aterm h"><span>Opening</span><span>CFM</span><span style="text-align:right">FPM</span><span>Closed</span></div>`+
@@ -1140,7 +1160,10 @@ function airDlgRefresh(rebuild){const R=airCalc(),A=job.air,L=AIR_LIM[A.sys];
   $('airSum').innerHTML=`<p><b>${R.terms.length} open outlet${R.terms.length===1?'':'s'} · ${Math.round(R.total)} of ${Math.round(A.cfm)} CFM.</b> Duct pieces: <span class="airdot a-ok"></span>${c.ok} OK · <span class="airdot a-warn"></span>${c.warn} check · <span class="airdot a-bad"></span>${c.bad} too fast.</p>`+R.msgs.map(m=>`<p class="warn">${esc(m)}</p>`).join('')}
 function airInput(e){const t=e.target,A=job.air;
   if(t.dataset.a){const k=t.dataset.a;
-    if(k==='cfm'){const v=parse(t.value);A.cfm=isFinite(v)&&v>0?v:null;A.tons=''}
+    if(k==='cfm'){const v=parse(t.value);A.cfm=isFinite(v)&&v>0?v:null}
+    else if(k==='ca')A.ca=t.checked
+    else if(k==='tel'){const v=parse(t.value);A.tel=isFinite(v)&&v>0?v:null}
+    else if(k==='loss'){const v=parse(t.value);A.loss=isFinite(v)&&v>=0&&t.value.trim()!==''?v:null}
     else if(k==='tons'){A.tons=t.value;if(t.value){A.cfm=Math.round(+t.value*400);$('a_cfm').value=A.cfm}}
     else if(k==='esp'){const v=parse(t.value);A.esp=isFinite(v)&&v>=0?v:null}
     else if(k==='fr'){const v=parse(t.value);if(isFinite(v)&&v>0)A.fr=v}
@@ -1170,7 +1193,7 @@ function pieceRows(p){
   if(p.note)r.push(['Notes',p.note]);return r;
 }
 // airflow for the print, the email and the text copy
-const airHead=A=>`${Math.round(A.cfm)} CFM ${A.kind}${A.tons?` (${A.tons} ton)`:''}`+(A.unit?` · ${A.unit}`:'')+(A.esp!=null?` · ${A.esp} in. w.c. available static`:'')+` · ${SYS_N[A.sys]} · design friction ${A.fr} in. per 100 ft`;
+const airHead=A=>{const RT=airRate(A);return `${Math.round(A.cfm)} CFM ${A.kind}${A.tons?` (${A.tons} ton)`:''}`+(A.unit?` · ${A.unit}`:'')+(A.esp!=null?` · ${A.esp} in. w.c. unit static`:'')+` · ${SYS_N[A.sys]} · design friction ${RT.r.toFixed(3)} in. per 100 ft${RT.from==='unit'?` (Manual D: (${A.esp} − ${A.loss}) × 100 ÷ ${A.tel} ft TEL)`:''}`+(A.ca?' · California Title 24: ducts sealed and tested to 5% leakage or less (150.0(m)11)':'')};
 function airRows(R){return Object.entries(R.pc).map(([i,o])=>({i:+i,name:job.pieces[i].label||T[job.pieces[i].type].name,size:shapeTxt(o.s),cfm:Math.round(o.cfm),v:Math.round(o.v),f:o.f.toFixed(2),chk:AIR_CHK[o.lvl],lvl:o.lvl,why:o.why,fix:o.fix})).sort((a,b)=>({bad:0,warn:1,ok:2,none:3})[a.lvl]-({bad:0,warn:1,ok:2,none:3})[b.lvl]||a.i-b.i)}
 function airHtml(R,cell){if(!R.on)return '';const A=job.air,rows=airRows(R),c=cell?` style="${cell}"`:'';
   return `<table class="stack airtbl"${cell?' style="border-collapse:collapse;font-size:13px"':''}><thead><tr><th${c}>Piece</th><th${c}>Size</th><th${c}>CFM</th><th${c}>Speed (FPM)</th><th${c}>Friction (in./100 ft)</th><th${c}>Check</th></tr></thead><tbody>`+
