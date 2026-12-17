@@ -390,6 +390,45 @@ T.damper={name:'Volume damper',grp:'Fittings and unions',
   dims:p=>[['Fits',p.shape==='round'?fr(p.D)+' dia pipe':`${fr(p.W)} × ${fr(p.H)} duct`],['Length',fr(p.L)],['Blade','Single blade on a 3/8 shaft, locking quadrant']],
   inherit:(p,s)=>{if(s.d){p.shape='round';p.D=s.d}else if(s.w){p.shape='rect';p.W=s.w;p.H=s.h}}};
 // access door: a door panel and a frame. Cut the opening in the duct with Add hole (collar 0).
+// ---------- return side ----------
+const FILT=[['1','1 in filter'],['2','2 in filter'],['4','4 in filter (media)']];
+const slotTap=(face,F,across,at)=>({face,shape:'rect',d:6,w:+F+0.125,h:Math.max(1,across-1),at,off:0,col:0,thru:0,slot:1});
+// filter rack: a short duct section with a slot cut across one side for the filter, a slide-in channel and a slot cover
+T.frack={name:'Filter rack',grp:'Fittings and unions',ends:'rect',split:T.rect.split,dsplit:2,
+  fields:[['W','Width (filter size)',20],['H','Height (filter size)',25],['F','Filter','1',{sel:FILT}],['side','Filter slides in from','left',{sel:[['left','Left side'],['right','Right side'],['top','Top'],['bottom','Bottom']]}],
+    ['L','Length',null,{auto:p=>Math.max(8,+p.F+6),hint:'Blank = filter thickness + 6 in.'}]],
+  geom(p){const across=p.side==='left'||p.side==='right'?p.H:p.W,q=Object.assign({},p,{taps:[slotTap(p.side,p.F,across,p.L/2)]}),o=T.rect.geom(q);
+    o.tags=[[`Filter rack ${fr(p.W)} × ${fr(p.H)} × ${p.F}`,[0,0,p.H/2+2]],[`${fr(p.L)} long`,[p.L/2,-p.W/2-3,-p.H/2]]];
+    const cw=+p.F+1.5,ch=across+1;o.flatPlates=[{name:'slot cover',qty:1,outline:[[0,0],[cw,0],[cw,ch],[0,ch]],circles:[[cw/2,0.5,0.0938],[cw/2,ch-0.5,0.0938]],bends:[],btxt:'Flat. Two #8 screw holes; add a pull tab if you like'},
+      {name:'filter channel',qty:2,outline:[[0,0],[across-1,0],[across-1,+p.F+1.25],[0,+p.F+1.25]],circles:[],bends:[[[0,0.5],[across-1,0.5]],[[0,+p.F+0.75],[across-1,+p.F+0.75]]],btxt:'Two 90° bends 1/2 in from each edge (U channel)'}];
+    if(p.L<+p.F+4)o.warn.push('Make it at least filter thickness + 4 in long so the channels fit.');return o},
+  gauge:p=>rectGauge(Math.max(p.W,p.H)),
+  dims:p=>[['Size',`${fr(p.W)} × ${fr(p.H)}, for a ${fr(p.W)} × ${fr(p.H)} × ${p.F} filter`],['Length',fr(p.L)],['Filter slot',(T.frack.fields[3][3].sel.find(x=>x[0]===p.side)||[,''])[1]]],
+  inherit:(p,s)=>{if(s.w){p.W=s.w;p.H=s.h}}};
+// return air box: a box behind a return grille, grille face open, back closed, collar to the return duct
+T.rabox=Object.assign({},T.plenum,{name:'Return air box',grp:'Fittings and unions',upright:0,
+  fields:[['W','Grille width',20],['H','Grille height',20],['L','Box depth',null,{auto:()=>16,hint:'Blank = 16 in. Deep enough for the collar.'}]],
+  init(p){p.taps=[{face:'top',shape:'round',d:12,w:14,h:8,at:7.5,off:0,col:2,thru:0}]},
+  noOut:()=>true,
+  geom(p){const o=T.plenum.geom(Object.assign({},p,{kind:'return',top:'closed'}));
+    o.tags=[[`Return box for ${fr(p.W)} × ${fr(p.H)} grille`,[0,0,p.H/2+2]],[`${fr(p.L)} deep`,[p.L/2,-p.W/2-3,-p.H/2]]];
+    o.warn=o.warn.filter(w=>!/flange|takeoff/.test(w));if(!(p.taps||[]).length)o.warn.push('No collar yet. Add a hole for the return duct.');return o},
+  dims:p=>[['Grille',`${fr(p.W)} × ${fr(p.H)} (box inside size)`],['Depth',fr(p.L)],['Back','Closed, 1 in. flange cap']]});
+// filter base: the box the furnace sits on, return comes in a side, filter slides in the other side
+T.fbase=Object.assign({},T.plenum,{name:'Filter base (under furnace)',grp:'Fittings and unions',
+  fields:[['W','Furnace width',17.5],['H','Furnace depth',28],['L','Base height',null,{auto:()=>14,hint:'Blank = 14 in.'}],['F','Filter','1',{sel:FILT}],['side','Filter slides in from','right',{sel:[['right','Right side'],['left','Left side'],['top','Front']]}]],
+  init(p){p.taps=[{face:'left',shape:'rect',d:6,w:10,h:22,at:7,off:0,col:2,thru:0}]},
+  noOut:()=>true,
+  geom(p){const across=p.side==='top'?p.W:p.H,taps=(p.taps||[]).concat([slotTap(p.side,p.F,across,Math.min(p.L-2,p.L/2+3))]);
+    const o=T.plenum.geom(Object.assign({},p,{kind:'return',top:'closed',taps}));
+    // flip end for end: the closed pan is the floor, the open end is up under the furnace
+    const L=p.L,m=v=>[L-v[0],v[1],v[2]];o.parts.forEach(pt=>{pt.b=pt.b.map(m);pt.t=pt.t.map(m)});
+    o.ports={in:port([L,0,0],[1,0,0],{w:p.W,h:p.H}),out:port([0,0,0],[1,0,0],{w:p.W,h:p.H})};
+    o.tags=[[`Filter base ${fr(p.W)} × ${fr(p.H)}, ${p.F} in filter`,[0,0,p.H/2+2]],[`${fr(p.L)} tall`,[p.L/2,-p.W/2-3,-p.H/2]]];
+    o.warn=o.warn.filter(w=>!/takeoff/.test(w));const cw=+p.F+1.5,ch=across+1;
+    o.flatPlates=(o.flatPlates||[]).concat([{name:'filter slot cover',qty:1,outline:[[0,0],[cw,0],[cw,ch],[0,ch]],circles:[[cw/2,0.5,0.0938],[cw/2,ch-0.5,0.0938]],bends:[],btxt:'Flat. Two #8 screw holes'}]);
+    return o},
+  dims:p=>[['Size',`${fr(p.W)} × ${fr(p.H)} furnace footprint`],['Height',fr(p.L)],['Filter',`${p.F} in, slides in from the ${p.side==='top'?'front':p.side}`],['Top','Closed, furnace sits on it; cut the furnace return opening on site or add a hole']]});
 T.door={name:'Access door',grp:'Flat and bent',
   fields:[['W','Opening width',12],['H','Opening height',12],['lap','Lap past the opening',1,{adv:1,hint:'How far the door and frame cover past the cut opening on each side'}]],
   geom(p){const o=G({}),L=p.lap,fw=p.W+2*L,fh=p.H+2*L,hr=3/32,ins=L/2;
@@ -529,6 +568,12 @@ function cleanAir(a){const o=newAir();if(!a||typeof a!=='object')return o;
   return o}
 const airOn=()=>!!(job.air&&job.air.cfm>0);
 const AIR_RHO=0.075,AIR_EPS=0.0003; // standard air lb/cu ft; galvanized duct roughness, ft
+// insulation: wrap goes outside (no size change), liner goes inside and shrinks the clear airway by 2 × thickness
+const INS=[['','None'],['wrap6','Wrap R-6, 1 1/2 in, outside'],['wrap8','Wrap R-8, 2 in, outside'],['liner05','Liner 1/2 in, inside'],['liner1','Liner 1 in, inside']],INS_T={liner05:0.5,liner1:1};
+const insOk=p=>RUN_TYPES.includes(p.type)&&p.type!=='union'&&p.type!=='cap';
+const insOf=p=>p.ins&&insOk(p)&&INS.some(x=>x[0]===p.ins)?{k:p.ins,n:INS.find(x=>x[0]===p.ins)[1],t:INS_T[p.ins]||0}:null;
+const clearS=(s,p)=>{const I=p&&insOf(p);if(!I||!I.t)return s;return s.d?{d:Math.max(1,s.d-2*I.t)}:{w:Math.max(1,s.w-2*I.t),h:Math.max(1,s.h-2*I.t)}};
+function insArea(p,i){return flatsNow.filter(f=>f.pi===i).reduce((s,f)=>s+f.w*f.h*f.qty,0)/144/Math.max(1,p.qty)}
 const areaOf=s=>s.d?Math.PI*s.d*s.d/4/144:s.w*s.h/144; // sq ft
 const eqDia=s=>s.d||1.30*Math.pow(s.w*s.h,0.625)/Math.pow(s.w+s.h,0.25); // ASHRAE equivalent round for friction, in
 // friction loss, in. w.c. per 100 ft: Darcy-Weisbach with the Altshul-Tsal friction factor (ASHRAE Fundamentals)
@@ -597,7 +642,7 @@ function airCalc(){
   if(A.ca&&tons>0&&kind==='supply'&&A.cfm/tons<350)R.msgs.push(`California Title 24 (150.0(m)13) needs at least 350 CFM per ton on ducted cooling. ${Math.round(A.cfm)} CFM on ${A.tons} ton is ${Math.round(A.cfm/tons)} per ton.`);
   if(A.ca&&kind==='return'&&T24_RET[A.tons]){const [one,two,gr]=T24_RET[A.tons];R.msgs.push(`California Title 24 return sizing for ${A.tons} ton (Table 150.0-${one?'B or ':''}C): ${one?`one ${one} in return, or `:''}two returns ${two[0]} in and ${two[1]} in, with ${gr} sq in of filter grille. Use this if the system's airflow and fan watts are not tested.`)}
   R.terms.forEach(t=>{t.v=t.cfm>0?fpm(t.cfm,t.s):0;const lm=LIM[kind+'B'];t.lvl=t.v>lm.m?'bad':t.v>lm.t?'warn':'ok'});
-  order.forEach(n=>{if(n.p.type==='cap')return;const sh=[n.g.ports.in.shape,n.g.ports.out.shape],s=sh.reduce((a,b)=>areaOf(b)<areaOf(a)?b:a),cfm=n.cfm,lim=LIM[kind+(n.branch?'B':'T')];
+  order.forEach(n=>{if(n.p.type==='cap')return;const sh=[clearS(n.g.ports.in.shape,n.p),clearS(n.g.ports.out.shape,n.p)],s=sh.reduce((a,b)=>areaOf(b)<areaOf(a)?b:a),cfm=n.cfm,lim=LIM[kind+(n.branch?'B':'T')];
     const o={cfm,s,v:cfm>0?fpm(cfm,s):0,f:cfm>0?fric(cfm,s):0,loss:n.loss||0,branch:n.branch,lim,lvl:'ok',why:'',fix:null};
     const role=`${A.sys==='res'?'residential':'commercial'} ${kind} ${n.branch?'branch':'trunk'}`;
     if(cfm<=0){o.lvl='none';o.why='No air: every opening past here is closed off.'}
@@ -626,7 +671,7 @@ const C_BR=vr=>lin([0,.2,.4,.6,.8,1,1.2,1.4,1.6,1.8,2],[1,1.03,1.08,1.18,1.33,1.
 const C_MAIN=vr=>lin([0,.1,.2,.3,.4,.5,.6,.8,1],[.4,.32,.26,.2,.14,.1,.06,.02,0],vr);
 const pv=v=>Math.pow(v/4005,2);
 function pieceLoss(n,cfm){const p=n.p,q=n.q,o={f:0,c:0,len:0,what:''};if(cfm<=0)return o;
-  const si=n.g.ports.in.shape,so=n.g.ports.out.shape,small=areaOf(so)<areaOf(si)?so:si,big=small===so?si:so,v=fpm(cfm,small),re=8.56*eqDia(small)*v;
+  const si=clearS(n.g.ports.in.shape,n.p),so=clearS(n.g.ports.out.shape,n.p),small=areaOf(so)<areaOf(si)?so:si,big=small===so?si:so,v=fpm(cfm,small),re=8.56*eqDia(small)*v;
   const len=p.type==='elbow'?(q.R+q.W/2)*q.A*D2R:p.type==='relbow'?q.Rc*q.A*D2R:(q.L||0);
   o.len=len;o.f=fric(cfm,small)*len/12/100;
   if(p.type==='relbow'){const g=Math.max(3,Math.min(5,Math.round(q.n)));o.c=lin([.75,1,1.5,2],C_GORE[g],q.Rc/q.D)*K_TH(q.A)*K_RE(re)*pv(v);o.what=`${Math.round(q.n)}-gore elbow`}
@@ -721,6 +766,7 @@ function cleanPiece(x){
   if(d.ends&&ENDS[d.ends].some(e=>e[0]===x.ends))p.ends=x.ends;
   if(d.split&&d.split.some(s=>s[0]===+x.split))p.split=+x.split;
   if(d.turn&&TURNS.some(t=>t[0]===x.turn))p.turn=x.turn;
+  if(typeof x.ins==='string'&&INS.some(i=>i[0]===x.ins&&i[0]))p.ins=x.ins;
   if(d.taps&&Array.isArray(x.taps))p.taps=x.taps.slice(0,20).map(t=>{const n=newTap();for(const k of ['d','w','h','at','off','col'])if(t&&isFinite(+t[k]))n[k]=+t[k];
     if(t&&FACES_R.some(f=>f[0]===t.face))n.face=t.face;if(t&&+t.ang>=30&&+t.ang<90)n.ang=+t.ang;n.thru=t&&+t.thru?1:0;if(t&&['round','rect'].includes(t.shape))n.shape=t.shape;return n});
   if(d.cuts&&Array.isArray(x.cuts))p.cuts=x.cuts.slice(0,60).map(c=>{const n=newCut();for(const k of ['d','w','h','x','y'])if(c&&isFinite(+c[k]))n[k]=+c[k];
@@ -735,7 +781,7 @@ function cleanJob(x){
   const j=x&&(x.job||x);if(!j||!Array.isArray(j.pieces))throw 0;
   const o=newJob();for(const k of ['name','cust','site','tech','phone','need','notes'])o[k]=String(j[k]||'').slice(0,2000);
   o.gauge=GAUGES.includes(j.gauge)?j.gauge:'auto';
-  o.pieces=j.pieces.map(cleanPiece).filter(Boolean);if(!o.pieces.length)throw 0;o.air=cleanAir(j.air);o.sel=0;o.status=STATUS_K.includes(j.status)?j.status:'new';if(j.statusT)o.statusT=+j.statusT||0;o.photos=cleanPhotos(j.photos);if(typeof j.example==='string'&&/^\w{1,20}$/.test(j.example))o.example=j.example;return o;
+  o.pieces=j.pieces.map(cleanPiece).filter(Boolean);if(!o.pieces.length)throw 0;o.air=cleanAir(j.air);o.sel=0;o.status=STATUS_K.includes(j.status)?j.status:'new';if(j.statusT)o.statusT=+j.statusT||0;o.photos=cleanPhotos(j.photos);if(Array.isArray(j.buy))o.buy=j.buy.slice(0,100).map(b=>({k:String(b.k||'').slice(0,20),n:String(b.n||'').slice(0,120),q:Math.max(0,+b.q||0),c:Math.max(0,+b.c||0)}));if(j.fab&&typeof j.fab==='object'){o.fab={};const ids=new Set(o.pieces.map(p=>p.id));for(const [k,v] of Object.entries(j.fab))if(ids.has(k)&&v>=0&&v<=4)o.fab[k]=v|0}if(typeof j.example==='string'&&/^\w{1,20}$/.test(j.example))o.example=j.example;return o;
 }
 
 // ---------- geometry for a piece ----------
@@ -994,7 +1040,7 @@ function selectKeep(i){job.sel=i;renderEditor();update();phTab('edit')}
 let sayT=0;function say(t){const h=$('hint');h.textContent=t;h.classList.add('on');clearTimeout(sayT);sayT=setTimeout(()=>{h.classList.remove('on');h.textContent=holeMode?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it'},3500)}
 function setHoleMode(on){holeMode=on;$('holeBtn').setAttribute('aria-pressed',on);$('view').classList.toggle('holing',on);
   $('hint').textContent=on?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it';if(on)closePop()}
-const HOLE_TYPES=['rect','plenum','trans','pipe','wye','offset','plate'];
+const HOLE_TYPES=['rect','plenum','trans','pipe','wye','offset','plate','rabox','fbase'];
 // ---------- move a part into place in the assembly ----------
 let moveMode=false;
 const HINT0='Drag to spin · pinch to zoom · tap a part to pick it';
@@ -1180,18 +1226,34 @@ function addPlenum(){pushUndo();const p=newPiece('plenum');p.at={x:0,y:0,z:0,r:0
   if(hook){const J=pickXf[0]?hostPort(0,'tap',0,pickXf[0]):null;if(J){const m=r0.at.mate;bestJoint(r0,m,J,false);setJoint(r0,m,J)}renderEditor();update();resolveJoints()}
   say(hook?`Plenum added on the unit, with ${pName(r0,k+1)} hooked to its takeoff. Set the unit's opening size. Undo if you did not want that.`:'Plenum added. Set the unit opening size, then add the trunk.')}
 // add-part picker
-const BLURB={offset:'Moves the duct over or up around a beam',boot:'Floor or ceiling register boot with a round collar',wye:'Round branch at 45° (wye) or 90° (tee)',damper:'Balancing damper, round or rectangular',door:'Access door and frame, flat cut parts',rect:'Rectangular duct, W × H × length',plenum:'Box on the furnace or unit: closed top, trunk takeoff',cap:'Closes the end of a duct or pipe, sized to match',trans:'Rectangle to rectangle, with offsets',elbow:'Rectangular radius elbow, any angle',s2r:'Rectangle to round',pipe:'Round pipe',relbow:'Gored round elbow',reducer:'Round to smaller round',union:'Couplings, draw bands, flex, TDC and S and drive joints',
+const BLURB={frack:'Duct section with a filter slot, channels and cover',rabox:'Box behind a return grille with a collar to the duct',fbase:'Box under the furnace: side return, filter slot',offset:'Moves the duct over or up around a beam',boot:'Floor or ceiling register boot with a round collar',wye:'Round branch at 45° (wye) or 90° (tee)',damper:'Balancing damper, round or rectangular',door:'Access door and frame, flat cut parts',rect:'Rectangular duct, W × H × length',plenum:'Box on the furnace or unit: closed top, trunk takeoff',cap:'Closes the end of a duct or pipe, sized to match',trans:'Rectangle to rectangle, with offsets',elbow:'Rectangular radius elbow, any angle',s2r:'Rectangle to round',pipe:'Round pipe',relbow:'Gored round elbow',reducer:'Round to smaller round',union:'Couplings, draw bands, flex, TDC and S and drive joints',
   plate:'Flat sheet, place round, square and slot cutouts',custom:'Flashing, caps, Z-bars from legs and bends',stand:'Legs, top frame, bracing, foot plates',bracket:'Wall arms with braces, shelf rails',mount:'Rails and cross members, legs optional',hanger:'Trapeze or strap, rod size and spacing',member:'One piece of angle, tube, channel, strut, bar or rod'};
 function openAdd(){
   $('addTabs').innerHTML=GROUPS.map((g,i)=>`<button data-g="${i}" aria-pressed="${i===addG}">${esc(GSHORT[g]||g)}</button>`).join('');
   $('addGrid').dataset.g=addG;
-  $('addGrid').innerHTML=GROUPS.map((g,i)=>`<section data-gi="${i}"><h3>${esc(g)}</h3><div class="tgrid">${TYPES.filter(k=>T[k].grp===g).map(k=>`<button data-add="${k}"><b>${esc(T[k].name)}</b><small>${esc(BLURB[k]||'')}</small></button>`).join('')}</div></section>`).join('');
+  $('addTabs').insertAdjacentHTML('beforeend',`<button data-g="${GROUPS.length}" aria-pressed="${addG===GROUPS.length}">★ Favorites</button>`);
+  $('addGrid').innerHTML=GROUPS.map((g,i)=>`<section data-gi="${i}"><h3>${esc(g)}</h3><div class="tgrid">${TYPES.filter(k=>T[k].grp===g).map(k=>`<button data-add="${k}"><b>${esc(T[k].name)}</b><small>${esc(BLURB[k]||'')}</small></button>`).join('')}</div></section>`).join('')+favSection();
   if(!$('addDlg').open)$('addDlg').showModal()}
 let addG=0;const GSHORT={'Duct':'Duct','Fittings and unions':'Fittings','Flat and bent':'Flat / bent','Racks, stands and hangers':'Racks & hangers'};
 // phone: one panel section at a time (Parts / Edit part / Job info) instead of one long scroll
 const phone=()=>matchMedia('(max-width:860px)').matches;
 function phTab(t){$('side').dataset.tab=t;document.querySelectorAll('.ptabs [data-pt]').forEach(b=>b.setAttribute('aria-selected',b.dataset.pt===t));if(t==='job')$('jobDet').open=true}
-function addPart(type){if(type==='plenum'){addPlenum();return}pushUndo();const p=newPiece(type,cur());job.pieces.splice(job.sel+1,0,p);$('addDlg').close();select(job.sel+1);
+// ---------- favorites: saved parts or whole setups, dropped into any job ----------
+if(!Array.isArray(store.favs))store.favs=[];
+function favSection(){const F=store.favs,c=cur();
+  return `<section data-gi="${GROUPS.length}"><h3>★ Favorites</h3><p class="hint">Your saved parts and setups. Tap one to add it after the part you have picked.</p><div class="tgrid">${F.map((f,i)=>`<div class="favc"><button data-fav="${i}"><b>${esc(f.name)}</b><small>${f.pieces.length===1?esc(T[f.pieces[0].type].name):f.pieces.length+' parts'}</small></button><button class="favx" data-favdel="${i}" aria-label="Delete favorite ${esc(f.name)}">✕</button></div>`).join('')||'<p class="hint">None yet.</p>'}</div>
+  <div class="btns"><button data-favsave="one"${c?'':' disabled'}>★ Save picked part${c?`: ${esc(pName(c,job.sel))}`:''}</button><button data-favsave="all">★ Save the whole job as a setup</button></div></section>`}
+function saveFav(kind){const ps=kind==='one'?[cur()]:job.pieces;if(!ps[0])return;const def=kind==='one'?pName(ps[0],job.sel):(job.name||'My setup');
+  const name=(prompt('Name this favorite',def)||'').trim();if(!name)return;
+  const keep=new Set(ps.map(p=>p.id)),cp=JSON.parse(JSON.stringify(ps)).map(p=>{if(p.at&&p.at.mate&&!keep.has(p.at.mate.h))delete p.at.mate;if(kind==='one')delete p.at;return p});
+  store.favs.unshift({id:uid(),name:name.slice(0,60),pieces:cp});save();openAdd();say(`Saved "${name}" to Favorites.`)}
+function addFav(i){const f=store.favs[i];if(!f)return;pushUndo();const map={};
+  const ps=JSON.parse(JSON.stringify(f.pieces)).map(p=>{const n=uid();map[p.id]=n;p.id=n;return p});
+  ps.forEach(p=>{if(p.at&&p.at.mate){if(map[p.at.mate.h])p.at.mate.h=map[p.at.mate.h];else delete p.at.mate}});
+  const clean=ps.map(cleanPiece).filter(Boolean);if(!clean.length)return;clean.forEach((p,k)=>p.id=ps[k].id);
+  job.pieces.splice(job.sel+1,0,...clean);$('addDlg').close();select(job.sel+1);forceFit=true;update();
+  say(clean.length>1?`Added ${f.name} (${clean.length} parts). Use Move / mate to put it in place.`:`Added ${f.name}.`)}
+function addPart(type){if(type==='plenum'){addPlenum();return}pushUndo();const p=newPiece(type,cur());if(type==='fbase')p.at={x:0,y:0,z:-60,r:0,top:0,d:[0,0,1],u:[-1,0,0]};job.pieces.splice(job.sel+1,0,p);$('addDlg').close();select(job.sel+1);
   if(three&&job.pieces.length>1)setMoveMode(true);else say(`Added ${T[type].name}.`)}
 function step(n){
   if(n==='1')openAdd();
@@ -1215,6 +1277,7 @@ function renderEditor(){
   $('endsBox').hidden=!d.ends;if(d.ends)$('pEnds').innerHTML=opts(ENDS[d.ends],p.ends);
   $('splitBox').hidden=!d.split;if(d.split)$('pSplit').innerHTML=opts(d.split,p.split);
   $('turnBox').hidden=!d.turn;if(d.turn)$('pTurn').innerHTML=opts(TURNS,p.turn);
+  $('insBox').hidden=!insOk(p);if(insOk(p))$('pIns').innerHTML=opts(INS,p.ins||'');
   $('fields').innerHTML=fieldRows(d.fields.filter(f=>!(f[3]&&f[3].adv)),p);
   const adv=d.fields.filter(f=>f[3]&&f[3].adv);$('advBox').hidden=!adv.length&&!d.split&&!d.ends;$('advFields').innerHTML=fieldRows(adv,p);
   $('profEd').hidden=p.type!=='custom';if(p.type==='custom')renderProf();
@@ -1363,6 +1426,7 @@ function pieceRows(p){
   if(!d.frame)r.push(['Gauge',pGauge(p)+(p.gauge||job.gauge!=='auto'?'':' (standard)')]);
   if(endName(p))r.push(['Ends',endName(p)]);if(splitName(p))r.push(['Made in',splitName(p)]);
   if(d.turn)r.push(['Turns',TURNS.find(t=>t[0]===p.turn)[1]]);
+  {const I=insOf(p);if(I){const g=T[p.type].geom(q),sh=g&&g.ports&&g.ports.out&&g.ports.out.shape;r.push(['Insulation',I.n+(I.t&&sh?`. Clear inside ${(c=>c.d?fr(c.d)+' rd':fr(c.w)+' × '+fr(c.h))(clearS(sh,p))}`:'')])}}
   (q.taps||[]).forEach((t,i)=>r.push([`Tap ${i+1}`,`${t.shape==='round'||isPipe(p.type)?fr(t.d)+' round'+(t.ang&&t.ang<90?` at ${Math.round(t.ang)}°`:''):fr(t.w)+' × '+fr(t.h)+' rect'} on ${FACES_R.find(f=>f[0]===t.face)[1].toLowerCase()}, center ${fr(t.at)} from inlet${t.off?`, ${fr(t.off)} off center`:''}, ${fr(t.col)} collar${t.thru?', cut through both walls':''}`]));
   if(p.note)r.push(['Notes',p.note]);return r;
 }
@@ -1501,8 +1565,23 @@ const PROF_D={pocket:0.8125,flange:0.25,gore:0.375,sd:0.5,tdc:1.375,crimp:0,bd:0
   hr:85,mCut:3,mBend:0.5,mRoll:3,mAsm:5,mFit:15,mMem:4,markup:25,tax:0,sW:48,sH:60,gap:0.25};
 const PLAIN_K=['sW','sH','scrap','labor','steel','hr','mCut','mBend','mRoll','mAsm','mFit','mMem','markup','tax'];
 const RATE_D={'26 ga galv':1.6,'24 ga galv':1.9,'22 ga galv':2.3,'20 ga galv':2.7,'18 ga galv':3.4,'16 ga galv':4.2,'Aluminum .040':3.5,'Aluminum .063':5.2,'Stainless 22 ga':7.5,'Other (see notes)':2};
+// price book: buy-out items and insulation, typical supply-house prices (set your own in Shop settings)
+const BOOK_D=[['flex6','Flex duct 6 in R-8, 25 ft box','box',55],['flex8','Flex duct 8 in R-8, 25 ft box','box',70],['flex10','Flex duct 10 in R-8, 25 ft box','box',90],
+  ['reg','Floor or ceiling register 4 × 10 / 4 × 12','each',8],['grille','Return grille 20 × 25','each',25],['diff','Ceiling diffuser 24 × 24','each',45],['filter','Filter 20 × 25 × 1','each',6],
+  ['strap','Hanger strap, 100 ft roll','roll',25],['rod','3/8 threaded rod, 10 ft','each',9],['tape','Foil tape, roll','roll',12],['mastic','Duct mastic, gallon','gal',20],['screws','#8 zip screws, box of 500','box',25],
+  ['wrap6','Duct wrap R-6 (1 1/2 in)','sq ft',0.75],['wrap8','Duct wrap R-8 (2 in)','sq ft',1],['liner05','Duct liner 1/2 in','sq ft',1],['liner1','Duct liner 1 in','sq ft',1.4]].map(([k,n,u,c])=>({k,n,u,c}));
 let prof=Object.assign({},PROF_D,store.prof||{});if(store.prof&&store.prof.pocket===1)prof.pocket=PROF_D.pocket; // old placeholder
 prof.rate=Object.assign({},RATE_D,(store.prof||{}).rate||{});
+prof.book=BOOK_D.map(d=>Object.assign({},d,(((store.prof||{}).book||[]).find(b=>b.k===d.k))||{})).concat(((store.prof||{}).book||[]).filter(b=>b&&b.k&&!BOOK_D.some(d=>d.k===b.k)));
+const bookGet=k=>prof.book.find(b=>b.k===k);
+// plasma settings per gauge (TDS table: OpenBuilds GRBL, torch height probe, 1.1 mm kerf). F mm/min, P pierce delay s, ph/ch mm.
+// Only 16 ga F2000 is confirmed on Mike's table (his Fusion posts); thinner gauges are starting points until he test cuts.
+const PL_D={'26 ga galv':{F:2500,P:0.8,ok:0},'24 ga galv':{F:2500,P:0.8,ok:0},'22 ga galv':{F:2400,P:1,ok:0},'20 ga galv':{F:2200,P:1.2,ok:0},'18 ga galv':{F:2100,P:1.5,ok:0},'16 ga galv':{F:2000,P:1.8,ok:1},
+  'Aluminum .040':{F:2400,P:1,ok:0},'Aluminum .063':{F:2000,P:1.8,ok:0},'Stainless 22 ga':{F:2000,P:1.2,ok:0},'Other (see notes)':{F:2000,P:1.8,ok:0}};
+// plate stock settings from the tds-plasma-gcode tool's table (not confirmed on the table)
+const PL_PLATE=g=>/1\/4/.test(g)?{F:900,P:2,ph:3.8,ch:1.5,ok:0}:/3\/16/.test(g)?{F:1300,P:1.8,ph:3.5,ch:1.5,ok:0}:/1\/8/.test(g)?{F:1600,P:1.8,ph:3,ch:1.2,ok:0}:{F:2000,P:1.8,ok:0};
+prof.pl={};for(const g of GAUGES)prof.pl[g]=Object.assign({},PL_D[g],((store.prof||{}).pl||{})[g]||{});
+function plGet(g){if(!prof.pl[g])prof.pl[g]=Object.assign(PL_PLATE(g),((store.prof||{}).pl||{})[g]||{});return prof.pl[g]}
 function unfold(b,t){
   // lay a ruled strip flat, triangle by triangle, keeping every 3D edge length
   const n=b.length,B=[[0,0]],Tt=[[0,dist(b[0],t[0])]];
@@ -1620,12 +1699,74 @@ function sheetSvgN(sh){const f=sheetFlat(sh),W=prof.sW,H=prof.sH,Y=y=>(H-y).toFi
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${W+2} ${H+2}" class="fsm"><rect x="0" y="0" width="${W}" height="${H}" fill="#fff" stroke="#9ca3af" stroke-width="1" vector-effect="non-scaling-stroke"/>`
     +`<path fill-rule="evenodd" d="${f.polys.map(p=>'M'+p.map(q=>q[0].toFixed(2)+' '+Y(q[1])).join('L')+'Z').join('')}" fill="#e8edf0" stroke="#b91c1c" stroke-width="1" vector-effect="non-scaling-stroke"/>`
     +f.circles.map(([x,y,r])=>`<circle cx="${x.toFixed(2)}" cy="${Y(y)}" r="${r.toFixed(2)}" fill="#fff" stroke="#b91c1c" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join('')+'</svg>'}
+// ---------- plasma G-code (same format as Mike's tds-plasma-gcode tool / Fusion OpenBuilds GRBL post) ----------
+const KERF=1.1,PL_PH=2.5,PL_CH=1.2,PL_LEAD=4,PL_MARGIN=1;
+const pArea=p=>{let a=0;for(let i=0;i<p.length-1;i++)a+=p[i][0]*p[i+1][1]-p[i+1][0]*p[i][1];return a/2};
+const pIn=([x,y],p)=>{let c=false;for(let i=0;i<p.length-1;i++){const [x1,y1]=p[i],[x2,y2]=p[i+1];if((y1>y)!==(y2>y)&&x<(x2-x1)*(y-y1)/(y2-y1)+x1)c=!c}return c};
+function pOffset(poly,d){const pts=poly.slice(0,-1),n=pts.length,out=[];
+  for(let i=0;i<n;i++){const a=pts[(i-1+n)%n],b=pts[i],c=pts[(i+1)%n];
+    let t1=[b[0]-a[0],b[1]-a[1]],l1=Math.hypot(...t1),t2=[c[0]-b[0],c[1]-b[1]],l2=Math.hypot(...t2);if(l1<1e-9||l2<1e-9)continue;t1=[t1[0]/l1,t1[1]/l1];t2=[t2[0]/l2,t2[1]/l2];
+    const n1=[t1[1],-t1[0]],n2=[t2[1],-t2[0]];let bx=n1[0]+n2[0],by=n1[1]+n2[1];const bl=Math.hypot(bx,by);
+    if(bl<1e-9){out.push([b[0]+n1[0]*d,b[1]+n1[1]*d]);continue}bx/=bl;by/=bl;const m=d/Math.max(bx*n1[0]+by*n1[1],1e-9);
+    if(Math.abs(m)>3*Math.abs(d)){out.push([b[0]+n1[0]*d,b[1]+n1[1]*d],[b[0]+n2[0]*d,b[1]+n2[1]*d])}else out.push([b[0]+bx*m,b[1]+by*m])}
+  if(out.length<3)return null;out.push(out[0]);const a0=pArea(poly),a1=pArea(out);if(a1<=0||(d<0&&a1>a0)||(d>0&&a1<a0))return null;return out}
+function gcodeSheet(sh,i){const f=sheetFlat(sh),S=25.4,M=plGet(sh.gauge),PH_=M.ph||PL_PH,CH_=M.ch||PL_CH,warn=[];
+  // closed loops in mm, CCW, first point repeated
+  let loops=f.polys.map(p=>{const q=p.map(([x,y])=>[x*S,y*S]);const d=q.filter((v,k)=>!k||Math.hypot(v[0]-q[k-1][0],v[1]-q[k-1][1])>1e-6);if(Math.hypot(d[0][0]-d[d.length-1][0],d[0][1]-d[d.length-1][1])<1e-6)d.pop();d.push(d[0]);return d});
+  f.circles.forEach(([x,y,r])=>{const R=r*S,n=Math.min(360,Math.max(16,Math.ceil(Math.PI/Math.acos(Math.max(-1,1-0.02/R))))),c=[];for(let k=0;k<n;k++){const a=2*Math.PI*k/n;c.push([x*S+R*Math.cos(a),y*S+R*Math.sin(a)])}c.push(c[0]);loops.push(c)});
+  loops=loops.filter(l=>l.length>3&&Math.abs(pArea(l))>0.01).map(l=>pArea(l)>0?l:l.slice().reverse());
+  const depth=loops.map((l,k)=>loops.filter((m,j)=>j!==k&&Math.abs(pArea(m))>Math.abs(pArea(l))&&pIn(l[0],m)).length);
+  const C=[];let small=0,tooSmall=0;
+  loops.forEach((l,k)=>{const hole=depth[k]%2===1;let o=pOffset(l,hole?-KERF/2:KERF/2);if(!o){tooSmall++;return}if(hole)o=o.slice().reverse();C.push({p:o,hole,src:l})});
+  const outers=C.filter(c=>!c.hole);
+  C.forEach(c=>{if(c.hole){const own=outers.filter(o=>Math.abs(pArea(o.src))>Math.abs(pArea(c.src))&&pIn(c.src[0],o.src));c.own=own.length?own.reduce((a,b)=>Math.abs(pArea(a.src))<Math.abs(pArea(b.src))?a:b):null}});
+  C.forEach(c=>{const p=c.p,n=p.length-1;let k=0,best=-1;for(let j=0;j<n;j++){const L=Math.hypot(p[j+1][0]-p[j][0],p[j+1][1]-p[j][1]);if(L>best){best=L;k=j}}
+    const s0=p[k],e0=p[k+1],m=[(s0[0]+e0[0])/2,(s0[1]+e0[1])/2],tl=Math.hypot(e0[0]-s0[0],e0[1]-s0[1]),t=[(e0[0]-s0[0])/tl,(e0[1]-s0[1])/tl],nr=[t[1],-t[0]];let L=PL_LEAD,pc;
+    if(c.hole){const cx=p.slice(0,-1).reduce((a,q)=>a+q[0],0)/n,cy=p.slice(0,-1).reduce((a,q)=>a+q[1],0)/n,req=Math.sqrt(Math.abs(pArea(p))/Math.PI);L=Math.min(PL_LEAD*0.75,req*0.6);pc=[m[0]+nr[0]*L,m[1]+nr[1]*L];
+      if(!pIn(pc,p)||req<4)pc=pIn([cx,cy],p)?[cx,cy]:pc;if(req<2.5)small++}else pc=[m[0]+nr[0]*L,m[1]+nr[1]*L];
+    c.start=m;c.pierce=pc;c.seq=p.slice(k+1,-1).concat(p.slice(0,k+1),[m]);c.over=[m[0]+t[0],m[1]+t[1]]});
+  if(tooSmall)warn.push(`${tooSmall} hole${tooSmall>1?'s':''} too small for the kerf, left out. Drill ${tooSmall>1?'them':'it'}.`);
+  if(small)warn.push(`${small} hole${small>1?'s':''} about 1/4 in or smaller. Plasma may not cut ${small>1?'these':'this'} clean; think about drilling.`);
+  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),order=[];let pos=[0,0];const pend=outers.slice();
+  while(pend.length){let o=pend.reduce((a,b)=>dist(pos,a.pierce)<=dist(pos,b.pierce)?a:b);pend.splice(pend.indexOf(o),1);const hs=C.filter(c=>c.hole&&c.own===o);
+    while(hs.length){const h=hs.reduce((a,b)=>dist(pos,a.pierce)<=dist(pos,b.pierce)?a:b);hs.splice(hs.indexOf(h),1);order.push(h);pos=h.start}order.push(o);pos=o.start}
+  const ord=C.filter(c=>c.hole&&!c.own).concat(order);if(!ord.length)return null;
+  const ax=ord.flatMap(c=>c.p.map(q=>q[0]).concat(c.pierce[0])),ay=ord.flatMap(c=>c.p.map(q=>q[1]).concat(c.pierce[1]));
+  const ox=PL_MARGIN-Math.min(...ax),oy=PL_MARGIN-Math.min(...ay),W=Math.max(...ax)-Math.min(...ax)+PL_MARGIN,H=Math.max(...ay)-Math.min(...ay)+PL_MARGIN;
+  if(W>60*S||H>60*S)warn.push(`Layout is ${fr(W/S)} × ${fr(H/S)} in, bigger than the 60 × 60 table.`);
+  const fm=v=>Math.abs(v)<5e-4?'0':v.toFixed(3).replace(/\.?0+$/,'').replace(/^-0$/,'0'),shf=q=>[q[0]+ox,q[1]+oy],F=Math.round(M.F),nm=sheetName(sh,i).replace(/\.dxf$/,'');
+  const nH=ord.filter(c=>c.hole).length,nP=ord.length-nH;
+  const hdr=['(Made by TDS Field Prep Shop - Fusion OpenBuilds GRBL post format)','(© 2026 TDS Fabrication LLC. All rights reserved.)','(OpenBuilds CNC : GRBL/BlackBox)','(Units = mm)','(Laser UsePierce = true)','',
+    `(Program Name : ${nm.replace(/[()]/g,'')})`,`(Stock : XxYxZ : ${W.toFixed(0)}x${H.toFixed(0)} mm = ${(W/S).toFixed(2)} x ${(H/S).toFixed(2)} in)`,`(Material : ${sh.gauge})`,
+    `(Contours : ${nP} parts, ${nH} holes - holes cut first)`,`(  Tool 1: Plasma Cutter, kerf ${KERF} mm - kerf comp applied in the path)`,'','G90 G94 G17','G21','',
+    `(plasma pierce height ${PH_})`,'(plasma topHeight 0)',`(plasma cutHeight ${CH_})`,`(plasma pierceTime ${M.P})`];
+  if(!M.ok)hdr.push(`(feed ${F} mm/min is a STARTING POINT - not confirmed on this table)`);
+  hdr.push('','G54','(Plasma cutting with GRBL.)','(Using torch height probe and pierce delay.)','G53 G0 Z-10');
+  const body=[];let cut=0;
+  ord.forEach((c,k)=>{const pz=shf(c.pierce);
+    if(!k)body.push(`G0 X${fm(pz[0])} Y${fm(pz[1])} F2000`,`G0 X${fm(pz[0])} Y${fm(pz[1])} Z15`);else body.push(`G0 X${fm(pz[0])} Y${fm(pz[1])}`);
+    body.push(`G0 Z${fm(PH_)}`,'','G38.2 Z-15 F100','G10 L20 P0 Z-5',`G0 X${fm(pz[0])} Y${fm(pz[1])} Z${fm(PH_)}  ; force position after probe and move to pierceheight`,!k?'M3 S1000':'M3',`G4 P${M.P}`,`G1 Z${fm(CH_)} F${F}`);
+    let last=c.pierce;const go=q=>{cut+=dist(last,q);last=q;const r=shf(q);return `X${fm(r[0])} Y${fm(r[1])}`};
+    body.push('G1 '+go(c.start));c.seq.forEach(q=>body.push(go(q)));body.push(go(c.over));body.push('M5',k<ord.length-1?'G0 Z5':'G0 Z15')});
+  const txt=hdr.concat(body,['','M5','G53 G0 Z-10','G0 X0 Y0','M30']).join('\n')+'\n';
+  return {txt,name:nm+'.gcode',parts:nP,holes:nH,pierces:ord.length,cutIn:cut/S,min:cut/F+ord.length*(M.P+3)/60,F,ok:!!M.ok,warn,W:W/S,H:H/S,ord,ox,oy}}
+// toolpath preview: cut paths red, rapids dashed grey, pierce dots
+function gcodeSvg(G){const S=25.4,W=G.W,H=G.H,Y=y=>(H-y).toFixed(2),pt=q=>[(q[0]+G.ox)/S,(q[1]+G.oy)/S];let rap='',cut='',dots='',pos=[0,0];
+  G.ord.forEach(c=>{const pz=pt(c.pierce);rap+=`M${pos[0].toFixed(2)} ${Y(pos[1])}L${pz[0].toFixed(2)} ${Y(pz[1])}`;cut+='M'+[c.pierce,c.start,...c.seq,c.over].map(q=>{const r=pt(q);return r[0].toFixed(2)+' '+Y(r[1])}).join('L');dots+=`<circle cx="${pz[0].toFixed(2)}" cy="${Y(pz[1])}" r="${(Math.max(W,H)/150).toFixed(2)}" fill="#16a34a"/>`;pos=pt(c.over)});
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${(W+2).toFixed(2)} ${(H+2).toFixed(2)}" class="fbig"><rect x="0" y="0" width="${W.toFixed(2)}" height="${H.toFixed(2)}" fill="#fff" stroke="#9ca3af" vector-effect="non-scaling-stroke"/><path d="${rap}" fill="none" stroke="#9ca3af" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><path d="${cut}" fill="none" stroke="#b91c1c" stroke-width="1.3" vector-effect="non-scaling-stroke"/>${dots}</svg>`}
 const sheetName=(sh,i)=>`${fileBase()}_sheet${i+1}_${sh.gauge.replace(/[^A-Za-z0-9]+/g,'-')}.dxf`;
-function renderNest(){const N=nestFlats();nestNow=N.sheets;
+let gcNow=null;
+function openGc(i){const sh=nestNow[i],G=gcNow=gcodeSheet(sh,i);if(!G)return;
+  $('gcT').textContent=`Sheet ${i+1} · ${sh.gauge} · plasma code`;$('gcBox').innerHTML=gcodeSvg(G);
+  $('gcInfo').innerHTML=`<b>${fr(G.W)} × ${fr(G.H)} in</b> · ${G.parts} parts, ${G.holes} holes, ${G.pierces} pierces · ${Math.round(G.cutIn)} in of cut, about ${Math.ceil(G.min)} min at F${G.F} mm/min`+(G.ok?' (feed set by you)':' <span class="a-warn">(feed is a starting point, not tested on your table)</span>')+
+    G.warn.map(w=>`<br><span class="a-warn">${esc(w)}</span>`).join('')+'<br>Holes cut before their part. Kerf 1.1 mm is built into the path. Set zero about 1/4 in inside the sheet corner, and dry run first in OpenBuilds CONTROL.';
+  $('gcMsg').textContent='';$('gcDlg').showModal()}
+function plRows(){const used=[...new Set(nestNow.map(s=>s.gauge))];$('plBox').innerHTML=used.length?'<div class="row">'+used.map(g=>`<div><label>${esc(g)}: feed mm/min</label><input data-pg="${esc(g)}" data-pk="F" inputmode="decimal" value="${plGet(g).F}"></div><div><label>pierce delay, sec</label><input data-pg="${esc(g)}" data-pk="P" inputmode="decimal" value="${plGet(g).P}"></div>`).join('')+'</div>':''}
+function renderNest(){const N=nestFlats();nestNow=N.sheets;if($('fabBox'))fabUI();
   $('nestBox').innerHTML=N.sheets.map((sh,i)=>`<div class="fcard"><div class="fprev">${sheetSvgN(sh)}</div><div class="fmeta"><b>Sheet ${i+1} · ${esc(sh.gauge)}</b><small>${sh.parts.length} parts · ${Math.round(sh.use*100)}% used · ${fr(prof.sW)} × ${fr(prof.sH)}</small>
-    <span class="fbtns"><button class="pri" data-sheet="${i}">Save sheet DXF</button></span></div></div>`).join('')||'<p class="hint">No sheet metal parts to nest.</p>';
+    <span class="fbtns"><button class="pri" data-gc="${i}">Plasma code</button><button data-sheet="${i}">DXF</button></span></div></div>`).join('')||'<p class="hint">No sheet metal parts to nest.</p>';
   $('nestWarn').innerHTML=N.skip.length?`<p class="warn">Too big for a ${fr(prof.sW)} × ${fr(prof.sH)} sheet, cut on their own: ${N.skip.map(f=>esc(`P${f.pi+1} ${f.part}`)).join(', ')}</p>`:'';
-  $('nestSum').textContent=N.sheets.length?`${N.sheets.length} sheet${N.sheets.length>1?'s':''}, ${Math.round(N.sheets.reduce((s,x)=>s+x.use,0)/N.sheets.length*100)}% used on average.`:''}
+  $('nestSum').textContent=N.sheets.length?`${N.sheets.length} sheet${N.sheets.length>1?'s':''}, ${Math.round(N.sheets.reduce((s,x)=>s+x.use,0)/N.sheets.length*100)}% used on average.`:'';if(!$('plBox').contains(document.activeElement))plRows()}
 // flat pattern drawing: cut lines solid, bend lines dashed blue, holes; big view adds overall dimensions
 function flatSvg(f,big){const P=f.polys.flat().concat(f.circles.flatMap(([x,y,r])=>[[x-r,y-r],[x+r,y+r]]));if(!P.length)return '';
   let x0=Math.min(...P.map(p=>p[0])),x1=Math.max(...P.map(p=>p[0])),y0=Math.min(...P.map(p=>p[1])),y1=Math.max(...P.map(p=>p[1]));
@@ -1659,7 +1800,7 @@ function renderCut(){
   // quote helper: material from flat sizes and stock, labor by operation, markup and tax
   const Q=quoteCalc();quoteNow=Q;
   $('quote').tBodies[0].innerHTML=Q.gauges.map(r=>`<tr><td>${esc(r.g)}</td><td>${r.sq.toFixed(1)} sq ft</td><td>${r.lb.toFixed(0)} lb</td><td>${money(r.c)}</td></tr>`).join('')
-    +(Q.steelLb>0?`<tr><td>Structural stock</td><td>${Q.steelFt.toFixed(1)} ft</td><td>${Q.steelLb.toFixed(0)} lb</td><td>${money(Q.steel)}</td></tr>`:'');
+    +(Q.steelLb>0?`<tr><td>Structural stock</td><td>${Q.steelFt.toFixed(1)} ft</td><td>${Q.steelLb.toFixed(0)} lb</td><td>${money(Q.steel)}</td></tr>`:'')+Q.ins.rows.map(r=>`<tr><td>${esc(r.n)}</td><td>${r.sq.toFixed(1)} sq ft</td><td></td><td>${money(r.c)}</td></tr>`).join('')+(Q.buy?`<tr><td>Buy-out items</td><td>${(job.buy||[]).length} line${(job.buy||[]).length===1?'':'s'}</td><td></td><td>${money(Q.buy)}</td></tr>`:'');buyUI();
   $('quote').tFoot.innerHTML=`<tr><td colspan="3">Material</td><td>${money(Q.mat)}</td></tr>
     <tr><td colspan="3">Labor, ${Q.hrs.toFixed(1)} hr at ${money(prof.hr)}/hr <small style="display:block;font-weight:400">${esc(Q.labTxt)}</small></td><td>${money(Q.lab)}</td></tr>
     <tr><td colspan="3">Markup ${prof.markup}%</td><td>${money(Q.mk)}</td></tr>${prof.tax?`<tr><td colspan="3">Sales tax ${prof.tax}% on material</td><td>${money(Q.tx)}</td></tr>`:''}
@@ -1667,6 +1808,22 @@ function renderCut(){
 }
 const money=v=>'$'+(v||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 let quoteNow=null,memNow=[];
+// insulation cost; filled in by the insulation feature (wrap outside, liner inside)
+function insCalc(){const by={};job.pieces.forEach((p,i)=>{const I=insOf(p);if(!I)return;const it=bookGet(I.k);if(!it)return;const sq=insArea(p,i)*Math.max(1,p.qty)*(1+prof.scrap/100);(by[I.k]=by[I.k]||{n:it.n,sq:0,c:0});by[I.k].sq+=sq;by[I.k].c+=sq*it.c});
+  const rows=Object.values(by);return {rows,c:rows.reduce((s,r)=>s+r.c,0)}}
+function buyUI(){const B=job.buy||[];
+  $('buyBox').innerHTML=B.length?`<table class="stack buyt"><thead><tr><th>Item</th><th>Qty</th><th>Each</th><th>Total</th><th></th></tr></thead><tbody>${B.map((b,i)=>`<tr><td><input data-bi="${i}" data-bf="n" value="${esc(b.n)}" aria-label="Item"></td><td><input data-bi="${i}" data-bf="q" inputmode="decimal" value="${b.q}" aria-label="Qty"></td><td><input data-bi="${i}" data-bf="c" inputmode="decimal" value="${b.c}" aria-label="Each"></td><td>${money(b.q*b.c)}</td><td><button data-bdel="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}</tbody></table>`:'<p class="hint">No buy-out items yet.</p>';
+  $('buyPick').innerHTML='<option value="">+ Add from price book…</option>'+prof.book.map(b=>`<option value="${esc(b.k)}">${esc(b.n)} (${money(b.c)}/${esc(b.u)})</option>`).join('')+'<option value="_">Something else (type it in)</option>'}
+function buyAdd(k,q=1){job.buy=job.buy||[];const it=bookGet(k);if(it){const ex=job.buy.find(b=>b.k===k);if(ex)ex.q=+ex.q+q;else job.buy.push({k,n:it.n,q,c:it.c})}else job.buy.push({k:'',n:'',q,c:0});save()}
+function buySuggest(){const P=job.pieces,cnt=t=>P.filter(p=>p.type===t).reduce((s,p)=>s+p.qty,0);let n=0;const add=(k,q)=>{if(q>0){buyAdd(k,q);n++}};
+  add('reg',cnt('boot'));
+  const flex={};P.filter(p=>p.type==='union'&&/flex/.test(p.style||'')).forEach(p=>{const d=p.D||6,k=d<=6?'flex6':d<=8?'flex8':'flex10';flex[k]=(flex[k]||0)+p.qty*Math.max(5,(p.L||60)/12)});
+  for(const [k,ft] of Object.entries(flex))add(k,Math.ceil(ft/25));
+  add('strap',P.some(p=>p.type==='hanger'&&p.style==='strap')?1:0);
+  const trap=P.filter(p=>p.type==='hanger'&&p.style==='trap').reduce((s,p)=>s+p.qty,0);add('rod',Math.ceil(trap*2*((P.find(p=>p.style==='trap')||{}).drop||30)/120));
+  const runs=P.filter(p=>RUN_TYPES.includes(p.type)).length;add('tape',Math.ceil(runs/10));add('mastic',Math.ceil(runs/15));add('screws',runs?1:0);
+  if(!n)say('Nothing to suggest for this job.');else say(`Added ${n} suggested line${n>1?'s':''}. Check the counts.`);renderCut()}
+function bookUI(){$('bookBox').innerHTML=prof.book.map((b,i)=>`<div class="row3"><div><label>Item</label><input data-pbi="${i}" data-pbf="n" value="${esc(b.n)}"></div><div><label>Unit</label><input data-pbi="${i}" data-pbf="u" value="${esc(b.u)}"></div><div><label>$ each</label><input data-pbi="${i}" data-pbf="c" inputmode="decimal" value="${b.c}"></div></div>`).join('')}
 const ASM_STRAIGHT=['rect','pipe','union','cap','damper'],ASM_NONE=['plate','custom','door'];
 // minutes for one piece: cut each flat part, bend, roll, then assemble (or cut and weld stock)
 function pieceMinutes(p,pi){const fl=flatsNow.filter(f=>f.pi===pi),ms=memNow.filter(m=>m.pi===pi),n=Math.max(1,p.qty);let m=0;
@@ -1678,13 +1835,15 @@ function quoteCalc(){const sc=1+prof.scrap/100,by={},per=job.pieces.map(()=>({ma
   let steelLb=0,steelFt=0;memNow.forEach(m=>{const lb=m.n*m.len/12*STOCK[m.s].lb*sc;steelLb+=lb;steelFt+=m.n*m.len/12;if(per[m.pi])per[m.pi].mat+=lb*prof.steel});
   const steel=steelLb*prof.steel,gauges=Object.entries(by).map(([g,v])=>Object.assign({g},v));
   job.pieces.forEach((p,i)=>{per[i].min=pieceMinutes(p,i)*Math.max(1,p.qty)});
-  const mat=gauges.reduce((s,g)=>s+g.c,0)+steel,min=per.reduce((s,x)=>s+x.min,0),hrs=min/60,lab=hrs*prof.hr,mk=(mat+lab)*prof.markup/100,tx=mat*(1+prof.markup/100)*prof.tax/100;
+  const buy=(job.buy||[]).reduce((s,b)=>s+(+b.q||0)*(+b.c||0),0),ins=insCalc(),mat=gauges.reduce((s,g)=>s+g.c,0)+steel+buy+ins.c,min=per.reduce((s,x)=>s+x.min,0),hrs=min/60,lab=hrs*prof.hr,mk=(mat+lab)*prof.markup/100,tx=mat*(1+prof.markup/100)*prof.tax/100;
   const nf=flatsNow.reduce((s,f)=>s+f.qty,0),nb=flatsNow.reduce((s,f)=>s+f.qty*(f.bends||[]).length,0);
-  return {gauges,steel,steelLb,steelFt,mat,hrs,lab,mk,tx,total:mat+lab+mk+tx,per,labTxt:`${nf} flat parts cut, ${nb} bends, ${job.pieces.reduce((s,p)=>s+p.qty,0)} pieces assembled`}}
+  return {gauges,steel,steelLb,steelFt,buy,ins,mat,hrs,lab,mk,tx,total:mat+lab+mk+tx,per,labTxt:`${nf} flat parts cut, ${nb} bends, ${job.pieces.reduce((s,p)=>s+p.qty,0)} pieces assembled`}}
 // customer quote: one priced line per piece, ready to print or save as PDF
 function custQuote(){const Q=quoteNow||quoteCalc(),k=1+prof.markup/100,d=new Date();bumpStatus('quoted');
   const rows=job.pieces.map((p,i)=>{const line=(Q.per[i].mat+Q.per[i].min/60*prof.hr)*k,n=Math.max(1,p.qty),dm=T[p.type].dims(readPiece(p).q).slice(0,3).map(r=>r[0]+' '+r[1]).join(' · ');
-    return `<tr><td>${i+1}</td><td><b>${esc(pName(p,i))}</b><small>${esc(dm)}</small></td><td>${n}</td><td>${money(line/n)}</td><td>${money(line)}</td></tr>`}).join('');
+    return `<tr><td>${i+1}</td><td><b>${esc(pName(p,i))}</b><small>${esc(dm)}</small></td><td>${n}</td><td>${money(line/n)}</td><td>${money(line)}</td></tr>`}).join('')
+    +Q.ins.rows.map(r=>`<tr><td></td><td><b>${esc(r.n)}</b><small>${r.sq.toFixed(0)} sq ft</small></td><td>1</td><td>${money(r.c*k)}</td><td>${money(r.c*k)}</td></tr>`).join('')
+    +(job.buy||[]).filter(b=>b.q>0).map(b=>`<tr><td></td><td><b>${esc(b.n)}</b></td><td>${b.q}</td><td>${money(b.c*k)}</td><td>${money(b.q*b.c*k)}</td></tr>`).join('');
   const sub=(Q.mat+Q.lab)*k;
   $('custQ').innerHTML=`<div class="cqhead"><img src="${document.querySelector('header img').src}" alt="TDS Fabrication"><div><h2>Quote</h2><p>No. ${esc(job.id.toUpperCase())} · ${d.toLocaleDateString()}</p></div></div>
     <table class="cqinfo"><tr><td>Customer</td><td>${esc(job.cust||'')}</td><td>Job</td><td>${esc(job.name||'')}</td></tr><tr><td>Site</td><td>${esc(job.site||'')}</td><td>Needed by</td><td>${esc(job.need||'')}</td></tr></table>
@@ -1692,8 +1851,34 @@ function custQuote(){const Q=quoteNow||quoteCalc(),k=1+prof.markup/100,d=new Dat
     <tfoot><tr><td colspan="4">Subtotal</td><td>${money(sub)}</td></tr>${prof.tax?`<tr><td colspan="4">Sales tax ${prof.tax}%</td><td>${money(Q.tx)}</td></tr>`:''}<tr><th colspan="4">Total</th><th>${money(sub+Q.tx)}</th></tr></tfoot></table>
     <p class="hint">Galvanized sheet metal fabricated to the sizes shown. Prices good for 30 days. Delivery and installation not included unless listed.</p>
     <p class="hint">${esc(COPY)}</p>`;
-  document.body.classList.add('cq');const done=()=>{document.body.classList.remove('cq');removeEventListener('afterprint',done)};addEventListener('afterprint',done);window.print();setTimeout(done,60000)}
-function fillProf(){
+  printOnly()}
+// prints only #custQ (customer quote, labels, work order)
+function printOnly(cls=''){document.body.classList.add('cq');if(cls)document.body.classList.add(cls);const done=()=>{document.body.classList.remove('cq');if(cls)document.body.classList.remove(cls);removeEventListener('afterprint',done)};addEventListener('afterprint',done);window.print();setTimeout(done,60000)}
+// ---------- part labels and shop work order ----------
+function qrSvg(txt){try{const q=qrcode(0,'M');q.addData(unescape(encodeURIComponent(txt)));q.make();const n=q.getModuleCount();let d='';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))d+=`M${c} ${r}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${n+4} ${n+4}" shape-rendering="crispEdges"><rect x="-2" y="-2" width="${n+4}" height="${n+4}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`}catch(e){return ''}}
+function labelList(){const L=[];flatsNow.forEach(f=>{const n=Math.min(f.qty,200);for(let k=1;k<=n;k++)L.push({f,k,n})});return L}
+function printLabels(){const L=labelList(),jn=job.name||'Untitled job',no=job.id.toUpperCase();
+  $('custQ').innerHTML=`<div class="lbls">`+L.map(({f,k,n})=>{const p=job.pieces[f.pi],sz=T[p.type].dims(readPiece(p).q).slice(0,2).map(r=>r[1]).join(' · ');
+    const txt=`TDS Fabrication\nJob ${no}: ${jn}\nPiece ${f.pi+1} of ${job.pieces.length}: ${f.piece}\nPart: ${f.part} (${k} of ${n})\n${f.gauge} · ${fr(f.w)} x ${fr(f.h)} flat`;
+    return `<div class="lbl"><div class="lq">${qrSvg(txt)}</div><div class="lt"><b class="lp">P${f.pi+1}</b><b>${esc(f.piece)}</b><span>${esc(f.part)} · ${k} of ${n}</span><span>${esc(sz)}</span><span>${esc(f.gauge)}</span><small>${esc(jn)} · ${esc(no)}</small></div></div>`}).join('')+`</div>`;
+  printOnly('lblp')}
+const FAB_ST=['Cut','Formed','Assembled','Checked'];
+function fabUI(){const F=job.fab||{};
+  $('fabBox').innerHTML=job.pieces.map((p,i)=>{const v=F[p.id]||0;return `<div class="fabrow"><span><b>${i+1}</b> ${esc(pName(p,i))}${p.qty>1?` ×${p.qty}`:''}</span><span class="fabst">${FAB_ST.map((s,k)=>`<button data-fab="${i}" data-st="${k+1}" aria-pressed="${v>k}">${v>k?'✓ ':''}${s}</button>`).join('')}</span></div>`}).join('');
+  const n=job.pieces.length,done=job.pieces.filter(p=>(F[p.id]||0)>=3).length;$('fabSum').textContent=`${done} of ${n} pieces assembled.`}
+function setFab(i,st){if(job.example){say('Examples are look only. Tap Keep as my job first.');return}const p=job.pieces[i];job.fab=job.fab||{};job.fab[p.id]=(job.fab[p.id]||0)===st?st-1:st;save();
+  if(Object.values(job.fab).some(v=>v>0))bumpStatus('fab');if(job.pieces.every(q=>(job.fab[q.id]||0)>=3))bumpStatus('done');fabUI()}
+function printWO(){const F=job.fab||{},d=new Date(),box='<span class="wob"></span>';
+  $('custQ').innerHTML=`<div class="cqhead"><img src="${document.querySelector('header img').src}" alt="TDS Fabrication"><div><h2>Shop work order</h2><p>No. ${esc(job.id.toUpperCase())} · printed ${d.toLocaleDateString()}</p></div></div>
+  <table class="cqinfo"><tr><td>Job</td><td>${esc(job.name||'')}</td><td>Customer</td><td>${esc(job.cust||'')}</td></tr><tr><td>Site</td><td>${esc(job.site||'')}</td><td>Needed by</td><td>${esc(job.need||'')}</td></tr><tr><td>Tech</td><td>${esc([job.tech,job.phone].filter(Boolean).join(' · '))}</td><td>Status</td><td>${esc(STATUS_N[job.status||'new'])}</td></tr></table>
+  ${job.notes?`<p><b>Notes:</b> ${esc(job.notes)}</p>`:''}
+  <table class="cqt wot"><thead><tr><th>#</th><th>Piece</th><th>Qty</th><th>Gauge</th><th>Flat parts</th>${FAB_ST.map(s=>`<th>${s}</th>`).join('')}</tr></thead><tbody>${job.pieces.map((p,i)=>{const fl=flatsNow.filter(f=>f.pi===i),v=F[p.id]||0,dm=T[p.type].dims(readPiece(p).q).slice(0,3).map(r=>r[0]+' '+r[1]).join(' · ');
+    return `<tr><td>${i+1}</td><td><b>${esc(pName(p,i))}</b><small>${esc(dm)}</small></td><td>${p.qty}</td><td>${esc(fl[0]?fl[0].gauge:pGauge(p))}</td><td>${fl.reduce((s,f)=>s+f.qty,0)||'–'}</td>${FAB_ST.map((s,k)=>`<td>${v>k?'✓':box}</td>`).join('')}</tr>`}).join('')}</tbody></table>
+  ${nestNow.length?`<h3>Sheets to cut</h3><table class="cqt wot"><thead><tr><th>Sheet</th><th>Gauge</th><th>Parts</th><th>Cut</th></tr></thead><tbody>${nestNow.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.gauge)}</td><td>${s.parts.length}</td><td>${box}</td></tr>`).join('')}</tbody></table>`:''}
+  <p style="margin-top:18px">Checked by ____________________ &nbsp; Date __________</p><p class="hint">${esc(COPY)}</p>`;
+  printOnly()}
+function fillProf(){bookUI();
   for(const k of Object.keys(PROF_D)){const el=$('s_'+k);if(el)el.value=PLAIN_K.includes(k)?prof[k]:fr(prof[k])}
   $('rateBox').innerHTML='<div class="row">'+GAUGES.map((g,i)=>`<div><label for="r_${i}">${esc(g)} $/sq ft</label><input id="r_${i}" data-g="${esc(g)}" inputmode="decimal" value="${prof.rate[g]}"></div>`).join('')+'</div>';
 }
@@ -1703,9 +1888,34 @@ function initShop(){
     if(t.id&&t.id.startsWith('s_')){const v=parse(t.value);if(isFinite(v)&&v>=0)prof[t.id.slice(2)]=v}
     else if(t.dataset.g){const v=parse(t.value);if(isFinite(v)&&v>=0)prof.rate[t.dataset.g]=v}else return;
     store.prof=prof;save();renderCut()});
-  $('sReset').addEventListener('click',()=>{prof=Object.assign({},PROF_D,{rate:Object.assign({},RATE_D)});store.prof=prof;save();fillProf();renderCut()});
+  $('sReset').addEventListener('click',()=>{prof=Object.assign({},PROF_D,{rate:Object.assign({},RATE_D),pl:JSON.parse(JSON.stringify(PL_D)),book:JSON.parse(JSON.stringify(BOOK_D))});store.prof=prof;save();fillProf();renderCut()});
   $('cqBtn').addEventListener('click',custQuote);
+  $('lblBtn').addEventListener('click',printLabels);
+  // test cuts: measured vs intended, then correct the allowance (whole numbers to the nearest 1/32)
+  const r32=v=>Math.round(v*32)/32,useP=(k,v,msg,el)=>{const old=prof[k];prof[k]=Math.max(0,r32(v));store.prof=prof;save();fillProf();renderCut();$(el).textContent=`${msg}: ${fr(old)} → ${fr(prof[k])} in. Saved.`};
+  $('tcDxf').addEventListener('click',async()=>{const tp=Object.assign(newPiece('rect'),{W:12,H:8,L:12,split:2,ends:'sd',label:'Test piece',qty:1,taps:[]}),fl=pieceFlats(tp,0).flats;let x=0;const f={polys:[],circles:[],bends:[]};
+    fl.forEach(a=>{for(let k=0;k<a.qty;k++){a.polys.forEach(p=>f.polys.push(p.map(([u,v])=>[u+x,v])));a.bends.forEach(b=>f.bends.push(b.map(([u,v])=>[u+x,v])));x+=a.w+1}});
+    $('tcSeamMsg').textContent=await saveFile('TDS_test_piece_12x8x12.dxf',dxf(f,$('bendLayer').checked),'application/dxf')});
+  $('tcSeam').addEventListener('click',()=>{const W=parse($('tcW').value),H=parse($('tcH').value),L=parse($('tcL').value),m=[];
+    if(isFinite(W)&&isFinite(H)&&W>6&&H>4){const e=2*(W-12)+2*(H-8);const old=prof.pocket;prof.pocket=Math.max(0.25,r32(prof.pocket-e/2));m.push(`Pittsburgh pocket ${fr(old)} → ${fr(prof.pocket)}`)}
+    if(isFinite(L)&&L>6){const old=prof.sd;prof.sd=Math.max(0,r32(prof.sd-(L-12)/2));m.push(`S and drive ${fr(old)} → ${fr(prof.sd)}`)}
+    if(!m.length){$('tcSeamMsg').textContent='Type the measured width and height, and the length if you have it.';return}
+    store.prof=prof;save();fillProf();renderCut();$('tcSeamMsg').textContent=m.join(' · ')+' in. Saved. Cut another test piece to check.'});
+  $('tcTdc').addEventListener('click',()=>{const L=parse($('tcTL').value),M=parse($('tcTM').value);if(!(L>0&&M>0)){$('tcTdcMsg').textContent='Type both lengths.';return}useP('tdc',prof.tdc-(M-L)/2,'TDC flange allowance','tcTdcMsg')});
+  $('tcBd').addEventListener('click',()=>{const A=parse($('tcA').value),B=parse($('tcB').value);if(!(A>0&&B>0)){$('tcBdMsg').textContent='Type both legs.';return}const d=A+B-6;if(d<0||d>0.5){$('tcBdMsg').textContent=`That works out to ${fr(d)} in, which looks off. Check the strip is 6 in wide and measure outside to outside.`;return}useP('bd',d,'Bend deduction per 90°','tcBdMsg')});
+  $('buyPick').addEventListener('change',()=>{const k=$('buyPick').value;if(!k)return;if(job.example){say('Examples are look only. Tap Keep as my job first.');buyUI();return}buyAdd(k==='_'?'':k);renderCut();if(k==='_'){const el=document.querySelector(`[data-bi="${job.buy.length-1}"][data-bf="n"]`);if(el)el.focus()}});
+  $('buySug').addEventListener('click',()=>{if(job.example){say('Examples are look only. Tap Keep as my job first.');return}buySuggest()});
+  $('buyBox').addEventListener('change',e=>{const t=e.target.closest('[data-bi]');if(!t)return;const b=job.buy[+t.dataset.bi],f=t.dataset.bf;if(f==='n')b.n=t.value.slice(0,120);else{const v=parse(t.value);if(isFinite(v)&&v>=0)b[f]=v}save();renderCut()});
+  $('buyBox').addEventListener('click',e=>{const d=e.target.closest('[data-bdel]');if(d){job.buy.splice(+d.dataset.bdel,1);save();renderCut()}});
+  $('bookBox').addEventListener('change',e=>{const t=e.target.closest('[data-pbi]');if(!t)return;const b=prof.book[+t.dataset.pbi],f=t.dataset.pbf;if(f==='c'){const v=parse(t.value);if(isFinite(v)&&v>=0)b.c=v}else b[f]=t.value.slice(0,120);store.prof=prof;save();renderCut()});
+  $('bookAdd').addEventListener('click',()=>{prof.book.push({k:'u'+uid(),n:'New item',u:'each',c:0});store.prof=prof;save();bookUI()});$('woBtn').addEventListener('click',printWO);
+  $('fabBox').addEventListener('click',e=>{const b=e.target.closest('[data-fab]');if(b)setFab(+b.dataset.fab,+b.dataset.st)});
   $('nestBox').addEventListener('click',async e=>{const b=e.target.closest('[data-sheet]');if(!b)return;const i=+b.dataset.sheet,sh=nestNow[i];$('nestMsg').textContent=await saveFile(sheetName(sh,i),dxf(sheetFlat(sh),$('bendLayer').checked),'application/dxf')});
+  $('nestBox').addEventListener('click',e=>{const b=e.target.closest('[data-gc]');if(b)openGc(+b.dataset.gc)});
+  $('gcSave').addEventListener('click',async()=>{if(gcNow)$('gcMsg').textContent=await saveFile(gcNow.name,gcNow.txt,'text/plain')});
+  $('gcClose').addEventListener('click',()=>$('gcDlg').close());
+  $('gcAll').addEventListener('click',async()=>{let n=0;for(let i=0;i<nestNow.length;i++){const G=gcodeSheet(nestNow[i],i);if(!G)continue;await saveFile(G.name,G.txt,'text/plain');n++;await new Promise(r=>setTimeout(r,250))}$('nestMsg').textContent=`Saved plasma code for ${n} sheet${n===1?'':'s'}. Dry run the first one in OpenBuilds CONTROL.`});
+  $('plBox').addEventListener('input',e=>{const t=e.target,g=t.dataset.pg,k=t.dataset.pk;if(!g)return;const v=parse(t.value);if(isFinite(v)&&v>0){plGet(g)[k]=v;plGet(g).ok=1;store.prof=prof;save()}});
   $('nestAll').addEventListener('click',async()=>{let m='';for(let i=0;i<nestNow.length;i++){m=await saveFile(sheetName(nestNow[i],i),dxf(sheetFlat(nestNow[i]),$('bendLayer').checked),'application/dxf');await new Promise(r=>setTimeout(r,250))}$('nestMsg').textContent=nestNow.length?`Saved ${nestNow.length} sheet DXFs.`:m});
   $('flatClose').addEventListener('click',()=>$('flatDlg').close());
   $('flatPrev').addEventListener('click',()=>viewFlat(+$('flatDlg').dataset.i-1));$('flatNext').addEventListener('click',()=>viewFlat(+$('flatDlg').dataset.i+1));
@@ -1730,7 +1940,9 @@ function init(){
   $('addBtn').addEventListener('click',openAdd);$('addBtn2').addEventListener('click',openAdd);
   $('addTabs').addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(b){addG=+b.dataset.g;openAdd()}});
   document.querySelector('.ptabs').addEventListener('click',e=>{const b=e.target.closest('[data-pt]');if(b)phTab(b.dataset.pt)});
-  $('addGrid').addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(b)addPart(b.dataset.add)});
+  $('addGrid').addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(b){addPart(b.dataset.add);return}
+    const f=e.target.closest('[data-fav]'),d=e.target.closest('[data-favdel]'),sv=e.target.closest('[data-favsave]');
+    if(f)addFav(+f.dataset.fav);if(d&&confirm(`Delete the favorite "${store.favs[+d.dataset.favdel].name}"?`)){store.favs.splice(+d.dataset.favdel,1);save();openAdd()}if(sv)saveFav(sv.dataset.favsave)});
   $('addClose').addEventListener('click',()=>$('addDlg').close());
   $('rmBtn').addEventListener('click',removePart);$('undoBtn').addEventListener('click',undo);
   $('holeBtn').addEventListener('click',()=>{if(moveMode)setMoveMode(false);setHoleMode(!holeMode)});
@@ -1766,6 +1978,7 @@ function init(){
   $('pGauge').addEventListener('change',()=>{cur().gauge=$('pGauge').value;save()});
   $('pEnds').addEventListener('change',()=>{cur().ends=$('pEnds').value;save()});
   $('pSplit').addEventListener('change',()=>{cur().split=+$('pSplit').value;update()});
+  $('pIns').addEventListener('change',()=>{pushUndo();const v=$('pIns').value;if(v)cur().ins=v;else delete cur().ins;update()});
   $('pTurn').addEventListener('change',()=>{const p=cur(),v=$('pTurn').value,vert=t=>t==='90'||t==='270';
     // a rect elbow turning up or down puts the duct height in the turn, so swap W and H to keep the duct size
     if(p.type==='elbow'&&vert(v)!==vert(p.turn)){[p.W,p.H]=[p.H,p.W];renderEditor()}p.turn=v;update()});

@@ -63,6 +63,7 @@ def page(edition):
 {body}
 <script>{(SRC / "vendor/three.min.js").read_text()}</script>
 <script>{(SRC / "vendor/OrbitControls.js").read_text()}</script>
+<!--#SHOP--><script>{(SRC / "vendor/qrcode.js").read_text()}</script><!--#END-->
 <script>
 {js}
 </script>

@@ -31,6 +31,7 @@
     <div><label for="pQty">Qty</label><input id="pQty" inputmode="numeric"></div></div>
     <div id="fields"></div>
     <div id="turnBox"><label for="pTurn">Turns</label><select id="pTurn"></select></div>
+    <div id="insBox"><label for="pIns">Insulation</label><select id="pIns"></select></div>
     <div id="profEd" hidden></div>
     <div id="cutBox" hidden><div id="cutList"></div><button id="cutAdd" class="pri" style="margin-top:8px">Add cutout</button></div>
     <div id="tapBox" hidden><label>Taps and holes</label><div id="tapList"></div><button id="tapAdd" style="margin-top:4px">Add tap</button></div>
@@ -92,8 +93,14 @@
   <div class="row3"><div><label for="s_sW">Sheet width</label><input id="s_sW" inputmode="decimal"></div><div><label for="s_sH">Sheet length</label><input id="s_sH" inputmode="decimal"></div><div><label for="s_gap">Space between parts</label><input id="s_gap" inputmode="decimal"></div></div>
   <p class="hint" id="nestSum"></p><div id="nestWarn"></div>
   <div class="btns flatbtns" id="nestBox"></div>
-  <div class="btns"><button id="nestAll" class="pri">Save all sheets</button></div>
+  <div class="btns"><button id="gcAll" class="pri">Save plasma code, all sheets</button><button id="nestAll">Save all sheet DXFs</button></div>
+  <details class="info"><summary>Plasma settings (OpenBuilds GRBL, torch height probe, 1.1 mm kerf)</summary>
+  <p class="hint">Only 16 ga at 2000 mm/min is tested on the TDS table. The rest are starting points. Change a number after a good test cut and the code stops calling it untested.</p><div id="plBox"></div></details>
   <p class="hint" id="nestMsg"></p>
+  <h2>Shop floor</h2>
+  <p class="hint">Print a sticker for every cut part (4 × 2 in labels, 10 to a sheet, like Avery 5163) with a QR code, and a work order the shop marks off. Tap the steps below as pieces get done: the job moves to In fab, then Done.</p>
+  <div class="btns"><button id="lblBtn" class="pri">Print part labels</button><button id="woBtn">Print work order</button></div>
+  <p class="hint" id="fabSum"></p><div id="fabBox"></div>
   <h2>3D model</h2>
   <p class="hint">The whole assembly as one STL file (inches, Z up), for CAD, a 3D viewer or the customer.</p>
   <div class="btns"><button id="stlBtn" class="pri">Save 3D model (STL)</button></div>
@@ -106,6 +113,9 @@
   <h2>Quote helper</h2>
   <p class="hint">Material from the flat sizes and stock, labor by operation (cuts, bends, rolling, assembly), then markup and tax. Set your numbers under Shop settings.</p>
   <table class="qt" id="quote"><thead><tr><th>Gauge</th><th>Sheet area</th><th>Weight</th><th>Material</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
+  <h3>Buy-out items</h3><p class="hint">Things you buy rather than make: flex, registers, grilles, hanger strap, tape, mastic. Prices come from your price book in Shop settings.</p>
+  <div id="buyBox"></div>
+  <div class="btns"><select id="buyPick" style="flex:1 1 240px;width:auto"></select><button id="buySug">Suggest from this job</button></div>
   <div class="btns"><button id="cqBtn" class="pri">Customer quote (print or PDF)</button></div>
   <div id="custQ"></div>
   <details class="more"><summary>Shop settings</summary>
@@ -124,12 +134,32 @@
   <fieldset><legend>Bent parts</legend>
     <label for="s_bd">Bend deduction per 90°</label><input id="s_bd" inputmode="decimal">
   </fieldset>
+  <fieldset id="tcBox"><legend>Dial in with test cuts</legend>
+    <p class="hint">These numbers start as common practice. Cut a test piece, measure it, type what you got, and tap Use it. The app works out the right allowance for your machines.</p>
+    <h4>1. Seams and ends (Pittsburgh, S and drive)</h4>
+    <p class="hint">Save the test piece below: a 12 × 8 × 12 straight in two L halves with S and drive ends. Cut it, form the seams and the S and drive edges, snap it together. Measure the outside.</p>
+    <div class="btns"><button id="tcDxf">Save test piece DXF</button></div>
+    <div class="row3"><div><label for="tcW">Measured width (should be 12)</label><input id="tcW" inputmode="decimal"></div><div><label for="tcH">Measured height (should be 8)</label><input id="tcH" inputmode="decimal"></div><div><label for="tcL">Measured length, edge to edge (should be 12)</label><input id="tcL" inputmode="decimal"></div></div>
+    <div class="btns"><button id="tcSeam" class="pri">Use it</button></div><p class="hint" id="tcSeamMsg"></p>
+    <h4>2. TDC flange</h4>
+    <p class="hint">Make any TDC straight from the app, then measure it flange face to flange face.</p>
+    <div class="row"><div><label for="tcTL">Length it should be</label><input id="tcTL" inputmode="decimal" value="48"></div><div><label for="tcTM">Length you measured</label><input id="tcTM" inputmode="decimal"></div></div>
+    <div class="btns"><button id="tcTdc" class="pri">Use it</button></div><p class="hint" id="tcTdcMsg"></p>
+    <h4>3. Bend deduction (brake)</h4>
+    <p class="hint">Shear a strip 6 in wide. Bend it 90° on a line 2 in from one edge. Measure both outside legs.</p>
+    <div class="row"><div><label for="tcA">Short leg, outside</label><input id="tcA" inputmode="decimal"></div><div><label for="tcB">Long leg, outside</label><input id="tcB" inputmode="decimal"></div></div>
+    <div class="btns"><button id="tcBd" class="pri">Use it</button></div><p class="hint" id="tcBdMsg"></p>
+  </fieldset>
   <fieldset><legend>Quote rates</legend>
     <div class="row3"><div><label for="s_scrap">Scrap factor %</label><input id="s_scrap" inputmode="decimal"></div>
     <div><label for="s_markup">Markup %</label><input id="s_markup" inputmode="decimal"></div>
     <div><label for="s_tax">Sales tax % (material)</label><input id="s_tax" inputmode="decimal"></div></div>
     <label for="s_steel">Structural steel $ per lb</label><input id="s_steel" inputmode="decimal">
     <div id="rateBox"></div>
+  </fieldset>
+  <fieldset><legend>Price book (buy-out items and insulation)</legend>
+    <p class="hint">Starting prices are typical supply-house numbers. Put in yours.</p>
+    <div id="bookBox"></div><button id="bookAdd">+ Add an item</button>
   </fieldset>
   <fieldset><legend>Labor (minutes)</legend>
     <label for="s_hr">Shop rate $ per hour</label><input id="s_hr" inputmode="decimal">
@@ -226,6 +256,9 @@
 <div id="flatBox"></div><p class="hint"><span style="color:#b91c1c;font-weight:700">Red</span> = cut line (includes seam and end allowances) · <span style="color:#2563eb;font-weight:700">Blue dashes</span> = bend</p>
 <div class="btns"><button id="flatPrev">‹ Previous</button><button id="flatNext">Next ›</button><button id="flatSave" class="pri">Save DXF</button><button id="flatClose">Close</button></div><p class="hint" id="flatMsg"></p></dialog><!--#END-->
 <dialog id="phDlg" class="phdlg"><img id="phBig" alt="Site photo"><p id="phCap" class="hint"></p><div class="btns"><button id="phDlgClose">Close</button></div></dialog>
+<!--#SHOP--><dialog id="gcDlg" class="flatdlg"><h2 style="margin-top:4px" id="gcT"></h2><div id="gcBox"></div><p class="hint" id="gcInfo"></p>
+<p class="hint"><span style="color:#b91c1c;font-weight:700">Red</span> = torch on · <span style="color:#6b7280;font-weight:700">grey dashes</span> = moves with torch off · <span style="color:#16a34a;font-weight:700">green dots</span> = pierces</p>
+<div class="btns"><button id="gcSave" class="pri">Save plasma code (.gcode)</button><button id="gcClose">Close</button></div><p class="hint" id="gcMsg"></p></dialog><!--#END-->
 <dialog id="airDlg" class="airdlg"><h2 style="margin-top:4px">Airflow</h2>
 <p class="hint">Enter what is on the unit's nameplate or spec sheet. The app sends that air down the run, splits it at every open end and tap by size, and checks each duct's speed.</p>
 <div id="airForm"></div>
