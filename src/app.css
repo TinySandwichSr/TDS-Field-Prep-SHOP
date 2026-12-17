@@ -177,3 +177,12 @@ fieldset.tap button{margin-top:8px}
 .phprint figure{margin:0;break-inside:avoid}.phprint img{width:100%;border:1px solid #ccc}.phprint figcaption{font-size:13px;margin-top:4px}
 /*#SHOP*/#gcBox svg{display:block;max-height:62vh;width:100%}
 .fbtns button{white-space:nowrap}/*#END*/
+/*#SHOP*/.fabrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid #0002}
+.fabst{display:flex;gap:4px;flex-wrap:wrap}.fabst button{padding:6px 10px;font-size:13px}.fabst button[aria-pressed=true]{background:#15803d;color:#fff;border-color:#15803d}
+.lbls{display:grid;grid-template-columns:4in 4in;grid-auto-rows:2in;column-gap:.19in}
+.lbl{display:flex;gap:.08in;padding:.12in;box-sizing:border-box;overflow:hidden;break-inside:avoid;font-family:Barlow,sans-serif;color:#000}
+.lq{flex:0 0 1.55in}.lq svg{width:1.55in;height:1.55in;display:block}
+.lt{display:flex;flex-direction:column;min-width:0;font-size:11pt;line-height:1.15}.lt b{font-size:12pt}.lt .lp{font-size:22pt;line-height:1}.lt span,.lt small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lt small{font-size:8pt;margin-top:auto}
+.wot td:nth-child(n+3),.wot th:nth-child(n+3){text-align:center!important}.wob{display:inline-block;width:14px;height:14px;border:1.5px solid #000}
+@media print{body.lblp{margin:0}body.lblp #custQ{padding:0}}
+@page{margin:.5in .16in}/*#END*/

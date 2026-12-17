@@ -96,6 +96,10 @@
   <details class="info"><summary>Plasma settings (OpenBuilds GRBL, torch height probe, 1.1 mm kerf)</summary>
   <p class="hint">Only 16 ga at 2000 mm/min is tested on the TDS table. The rest are starting points. Change a number after a good test cut and the code stops calling it untested.</p><div id="plBox"></div></details>
   <p class="hint" id="nestMsg"></p>
+  <h2>Shop floor</h2>
+  <p class="hint">Print a sticker for every cut part (4 × 2 in labels, 10 to a sheet, like Avery 5163) with a QR code, and a work order the shop marks off. Tap the steps below as pieces get done: the job moves to In fab, then Done.</p>
+  <div class="btns"><button id="lblBtn" class="pri">Print part labels</button><button id="woBtn">Print work order</button></div>
+  <p class="hint" id="fabSum"></p><div id="fabBox"></div>
   <h2>3D model</h2>
   <p class="hint">The whole assembly as one STL file (inches, Z up), for CAD, a 3D viewer or the customer.</p>
   <div class="btns"><button id="stlBtn" class="pri">Save 3D model (STL)</button></div>

@@ -735,7 +735,7 @@ function cleanJob(x){
   const j=x&&(x.job||x);if(!j||!Array.isArray(j.pieces))throw 0;
   const o=newJob();for(const k of ['name','cust','site','tech','phone','need','notes'])o[k]=String(j[k]||'').slice(0,2000);
   o.gauge=GAUGES.includes(j.gauge)?j.gauge:'auto';
-  o.pieces=j.pieces.map(cleanPiece).filter(Boolean);if(!o.pieces.length)throw 0;o.air=cleanAir(j.air);o.sel=0;o.status=STATUS_K.includes(j.status)?j.status:'new';if(j.statusT)o.statusT=+j.statusT||0;o.photos=cleanPhotos(j.photos);if(typeof j.example==='string'&&/^\w{1,20}$/.test(j.example))o.example=j.example;return o;
+  o.pieces=j.pieces.map(cleanPiece).filter(Boolean);if(!o.pieces.length)throw 0;o.air=cleanAir(j.air);o.sel=0;o.status=STATUS_K.includes(j.status)?j.status:'new';if(j.statusT)o.statusT=+j.statusT||0;o.photos=cleanPhotos(j.photos);if(j.fab&&typeof j.fab==='object'){o.fab={};const ids=new Set(o.pieces.map(p=>p.id));for(const [k,v] of Object.entries(j.fab))if(ids.has(k)&&v>=0&&v<=4)o.fab[k]=v|0}if(typeof j.example==='string'&&/^\w{1,20}$/.test(j.example))o.example=j.example;return o;
 }
 
 // ---------- geometry for a piece ----------
@@ -1691,7 +1691,7 @@ function openGc(i){const sh=nestNow[i],G=gcNow=gcodeSheet(sh,i);if(!G)return;
     G.warn.map(w=>`<br><span class="a-warn">${esc(w)}</span>`).join('')+'<br>Holes cut before their part. Kerf 1.1 mm is built into the path. Set zero about 1/4 in inside the sheet corner, and dry run first in OpenBuilds CONTROL.';
   $('gcMsg').textContent='';$('gcDlg').showModal()}
 function plRows(){const used=[...new Set(nestNow.map(s=>s.gauge))];$('plBox').innerHTML=used.length?'<div class="row">'+used.map(g=>`<div><label>${esc(g)}: feed mm/min</label><input data-pg="${esc(g)}" data-pk="F" inputmode="decimal" value="${plGet(g).F}"></div><div><label>pierce delay, sec</label><input data-pg="${esc(g)}" data-pk="P" inputmode="decimal" value="${plGet(g).P}"></div>`).join('')+'</div>':''}
-function renderNest(){const N=nestFlats();nestNow=N.sheets;
+function renderNest(){const N=nestFlats();nestNow=N.sheets;if($('fabBox'))fabUI();
   $('nestBox').innerHTML=N.sheets.map((sh,i)=>`<div class="fcard"><div class="fprev">${sheetSvgN(sh)}</div><div class="fmeta"><b>Sheet ${i+1} · ${esc(sh.gauge)}</b><small>${sh.parts.length} parts · ${Math.round(sh.use*100)}% used · ${fr(prof.sW)} × ${fr(prof.sH)}</small>
     <span class="fbtns"><button class="pri" data-gc="${i}">Plasma code</button><button data-sheet="${i}">DXF</button></span></div></div>`).join('')||'<p class="hint">No sheet metal parts to nest.</p>';
   $('nestWarn').innerHTML=N.skip.length?`<p class="warn">Too big for a ${fr(prof.sW)} × ${fr(prof.sH)} sheet, cut on their own: ${N.skip.map(f=>esc(`P${f.pi+1} ${f.part}`)).join(', ')}</p>`:'';
@@ -1762,7 +1762,33 @@ function custQuote(){const Q=quoteNow||quoteCalc(),k=1+prof.markup/100,d=new Dat
     <tfoot><tr><td colspan="4">Subtotal</td><td>${money(sub)}</td></tr>${prof.tax?`<tr><td colspan="4">Sales tax ${prof.tax}%</td><td>${money(Q.tx)}</td></tr>`:''}<tr><th colspan="4">Total</th><th>${money(sub+Q.tx)}</th></tr></tfoot></table>
     <p class="hint">Galvanized sheet metal fabricated to the sizes shown. Prices good for 30 days. Delivery and installation not included unless listed.</p>
     <p class="hint">${esc(COPY)}</p>`;
-  document.body.classList.add('cq');const done=()=>{document.body.classList.remove('cq');removeEventListener('afterprint',done)};addEventListener('afterprint',done);window.print();setTimeout(done,60000)}
+  printOnly()}
+// prints only #custQ (customer quote, labels, work order)
+function printOnly(cls=''){document.body.classList.add('cq');if(cls)document.body.classList.add(cls);const done=()=>{document.body.classList.remove('cq');if(cls)document.body.classList.remove(cls);removeEventListener('afterprint',done)};addEventListener('afterprint',done);window.print();setTimeout(done,60000)}
+// ---------- part labels and shop work order ----------
+function qrSvg(txt){try{const q=qrcode(0,'M');q.addData(unescape(encodeURIComponent(txt)));q.make();const n=q.getModuleCount();let d='';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))d+=`M${c} ${r}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${n+4} ${n+4}" shape-rendering="crispEdges"><rect x="-2" y="-2" width="${n+4}" height="${n+4}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`}catch(e){return ''}}
+function labelList(){const L=[];flatsNow.forEach(f=>{const n=Math.min(f.qty,200);for(let k=1;k<=n;k++)L.push({f,k,n})});return L}
+function printLabels(){const L=labelList(),jn=job.name||'Untitled job',no=job.id.toUpperCase();
+  $('custQ').innerHTML=`<div class="lbls">`+L.map(({f,k,n})=>{const p=job.pieces[f.pi],sz=T[p.type].dims(readPiece(p).q).slice(0,2).map(r=>r[1]).join(' · ');
+    const txt=`TDS Fabrication\nJob ${no}: ${jn}\nPiece ${f.pi+1} of ${job.pieces.length}: ${f.piece}\nPart: ${f.part} (${k} of ${n})\n${f.gauge} · ${fr(f.w)} x ${fr(f.h)} flat`;
+    return `<div class="lbl"><div class="lq">${qrSvg(txt)}</div><div class="lt"><b class="lp">P${f.pi+1}</b><b>${esc(f.piece)}</b><span>${esc(f.part)} · ${k} of ${n}</span><span>${esc(sz)}</span><span>${esc(f.gauge)}</span><small>${esc(jn)} · ${esc(no)}</small></div></div>`}).join('')+`</div>`;
+  printOnly('lblp')}
+const FAB_ST=['Cut','Formed','Assembled','Checked'];
+function fabUI(){const F=job.fab||{};
+  $('fabBox').innerHTML=job.pieces.map((p,i)=>{const v=F[p.id]||0;return `<div class="fabrow"><span><b>${i+1}</b> ${esc(pName(p,i))}${p.qty>1?` ×${p.qty}`:''}</span><span class="fabst">${FAB_ST.map((s,k)=>`<button data-fab="${i}" data-st="${k+1}" aria-pressed="${v>k}">${v>k?'✓ ':''}${s}</button>`).join('')}</span></div>`}).join('');
+  const n=job.pieces.length,done=job.pieces.filter(p=>(F[p.id]||0)>=3).length;$('fabSum').textContent=`${done} of ${n} pieces assembled.`}
+function setFab(i,st){if(job.example){say('Examples are look only. Tap Keep as my job first.');return}const p=job.pieces[i];job.fab=job.fab||{};job.fab[p.id]=(job.fab[p.id]||0)===st?st-1:st;save();
+  if(Object.values(job.fab).some(v=>v>0))bumpStatus('fab');if(job.pieces.every(q=>(job.fab[q.id]||0)>=3))bumpStatus('done');fabUI()}
+function printWO(){const F=job.fab||{},d=new Date(),box='<span class="wob"></span>';
+  $('custQ').innerHTML=`<div class="cqhead"><img src="${document.querySelector('header img').src}" alt="TDS Fabrication"><div><h2>Shop work order</h2><p>No. ${esc(job.id.toUpperCase())} · printed ${d.toLocaleDateString()}</p></div></div>
+  <table class="cqinfo"><tr><td>Job</td><td>${esc(job.name||'')}</td><td>Customer</td><td>${esc(job.cust||'')}</td></tr><tr><td>Site</td><td>${esc(job.site||'')}</td><td>Needed by</td><td>${esc(job.need||'')}</td></tr><tr><td>Tech</td><td>${esc([job.tech,job.phone].filter(Boolean).join(' · '))}</td><td>Status</td><td>${esc(STATUS_N[job.status||'new'])}</td></tr></table>
+  ${job.notes?`<p><b>Notes:</b> ${esc(job.notes)}</p>`:''}
+  <table class="cqt wot"><thead><tr><th>#</th><th>Piece</th><th>Qty</th><th>Gauge</th><th>Flat parts</th>${FAB_ST.map(s=>`<th>${s}</th>`).join('')}</tr></thead><tbody>${job.pieces.map((p,i)=>{const fl=flatsNow.filter(f=>f.pi===i),v=F[p.id]||0,dm=T[p.type].dims(readPiece(p).q).slice(0,3).map(r=>r[0]+' '+r[1]).join(' · ');
+    return `<tr><td>${i+1}</td><td><b>${esc(pName(p,i))}</b><small>${esc(dm)}</small></td><td>${p.qty}</td><td>${esc(fl[0]?fl[0].gauge:pGauge(p))}</td><td>${fl.reduce((s,f)=>s+f.qty,0)||'–'}</td>${FAB_ST.map((s,k)=>`<td>${v>k?'✓':box}</td>`).join('')}</tr>`}).join('')}</tbody></table>
+  ${nestNow.length?`<h3>Sheets to cut</h3><table class="cqt wot"><thead><tr><th>Sheet</th><th>Gauge</th><th>Parts</th><th>Cut</th></tr></thead><tbody>${nestNow.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.gauge)}</td><td>${s.parts.length}</td><td>${box}</td></tr>`).join('')}</tbody></table>`:''}
+  <p style="margin-top:18px">Checked by ____________________ &nbsp; Date __________</p><p class="hint">${esc(COPY)}</p>`;
+  printOnly()}
 function fillProf(){
   for(const k of Object.keys(PROF_D)){const el=$('s_'+k);if(el)el.value=PLAIN_K.includes(k)?prof[k]:fr(prof[k])}
   $('rateBox').innerHTML='<div class="row">'+GAUGES.map((g,i)=>`<div><label for="r_${i}">${esc(g)} $/sq ft</label><input id="r_${i}" data-g="${esc(g)}" inputmode="decimal" value="${prof.rate[g]}"></div>`).join('')+'</div>';
@@ -1775,6 +1801,8 @@ function initShop(){
     store.prof=prof;save();renderCut()});
   $('sReset').addEventListener('click',()=>{prof=Object.assign({},PROF_D,{rate:Object.assign({},RATE_D),pl:JSON.parse(JSON.stringify(PL_D))});store.prof=prof;save();fillProf();renderCut()});
   $('cqBtn').addEventListener('click',custQuote);
+  $('lblBtn').addEventListener('click',printLabels);$('woBtn').addEventListener('click',printWO);
+  $('fabBox').addEventListener('click',e=>{const b=e.target.closest('[data-fab]');if(b)setFab(+b.dataset.fab,+b.dataset.st)});
   $('nestBox').addEventListener('click',async e=>{const b=e.target.closest('[data-sheet]');if(!b)return;const i=+b.dataset.sheet,sh=nestNow[i];$('nestMsg').textContent=await saveFile(sheetName(sh,i),dxf(sheetFlat(sh),$('bendLayer').checked),'application/dxf')});
   $('nestBox').addEventListener('click',e=>{const b=e.target.closest('[data-gc]');if(b)openGc(+b.dataset.gc)});
   $('gcSave').addEventListener('click',async()=>{if(gcNow)$('gcMsg').textContent=await saveFile(gcNow.name,gcNow.txt,'text/plain')});
