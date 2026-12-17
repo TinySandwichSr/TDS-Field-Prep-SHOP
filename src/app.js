@@ -390,6 +390,45 @@ T.damper={name:'Volume damper',grp:'Fittings and unions',
   dims:p=>[['Fits',p.shape==='round'?fr(p.D)+' dia pipe':`${fr(p.W)} × ${fr(p.H)} duct`],['Length',fr(p.L)],['Blade','Single blade on a 3/8 shaft, locking quadrant']],
   inherit:(p,s)=>{if(s.d){p.shape='round';p.D=s.d}else if(s.w){p.shape='rect';p.W=s.w;p.H=s.h}}};
 // access door: a door panel and a frame. Cut the opening in the duct with Add hole (collar 0).
+// ---------- return side ----------
+const FILT=[['1','1 in filter'],['2','2 in filter'],['4','4 in filter (media)']];
+const slotTap=(face,F,across,at)=>({face,shape:'rect',d:6,w:+F+0.125,h:Math.max(1,across-1),at,off:0,col:0,thru:0,slot:1});
+// filter rack: a short duct section with a slot cut across one side for the filter, a slide-in channel and a slot cover
+T.frack={name:'Filter rack',grp:'Fittings and unions',ends:'rect',split:T.rect.split,dsplit:2,
+  fields:[['W','Width (filter size)',20],['H','Height (filter size)',25],['F','Filter','1',{sel:FILT}],['side','Filter slides in from','left',{sel:[['left','Left side'],['right','Right side'],['top','Top'],['bottom','Bottom']]}],
+    ['L','Length',null,{auto:p=>Math.max(8,+p.F+6),hint:'Blank = filter thickness + 6 in.'}]],
+  geom(p){const across=p.side==='left'||p.side==='right'?p.H:p.W,q=Object.assign({},p,{taps:[slotTap(p.side,p.F,across,p.L/2)]}),o=T.rect.geom(q);
+    o.tags=[[`Filter rack ${fr(p.W)} × ${fr(p.H)} × ${p.F}`,[0,0,p.H/2+2]],[`${fr(p.L)} long`,[p.L/2,-p.W/2-3,-p.H/2]]];
+    const cw=+p.F+1.5,ch=across+1;o.flatPlates=[{name:'slot cover',qty:1,outline:[[0,0],[cw,0],[cw,ch],[0,ch]],circles:[[cw/2,0.5,0.0938],[cw/2,ch-0.5,0.0938]],bends:[],btxt:'Flat. Two #8 screw holes; add a pull tab if you like'},
+      {name:'filter channel',qty:2,outline:[[0,0],[across-1,0],[across-1,+p.F+1.25],[0,+p.F+1.25]],circles:[],bends:[[[0,0.5],[across-1,0.5]],[[0,+p.F+0.75],[across-1,+p.F+0.75]]],btxt:'Two 90° bends 1/2 in from each edge (U channel)'}];
+    if(p.L<+p.F+4)o.warn.push('Make it at least filter thickness + 4 in long so the channels fit.');return o},
+  gauge:p=>rectGauge(Math.max(p.W,p.H)),
+  dims:p=>[['Size',`${fr(p.W)} × ${fr(p.H)}, for a ${fr(p.W)} × ${fr(p.H)} × ${p.F} filter`],['Length',fr(p.L)],['Filter slot',(T.frack.fields[3][3].sel.find(x=>x[0]===p.side)||[,''])[1]]],
+  inherit:(p,s)=>{if(s.w){p.W=s.w;p.H=s.h}}};
+// return air box: a box behind a return grille, grille face open, back closed, collar to the return duct
+T.rabox=Object.assign({},T.plenum,{name:'Return air box',grp:'Fittings and unions',upright:0,
+  fields:[['W','Grille width',20],['H','Grille height',20],['L','Box depth',null,{auto:()=>16,hint:'Blank = 16 in. Deep enough for the collar.'}]],
+  init(p){p.taps=[{face:'top',shape:'round',d:12,w:14,h:8,at:7.5,off:0,col:2,thru:0}]},
+  noOut:()=>true,
+  geom(p){const o=T.plenum.geom(Object.assign({},p,{kind:'return',top:'closed'}));
+    o.tags=[[`Return box for ${fr(p.W)} × ${fr(p.H)} grille`,[0,0,p.H/2+2]],[`${fr(p.L)} deep`,[p.L/2,-p.W/2-3,-p.H/2]]];
+    o.warn=o.warn.filter(w=>!/flange|takeoff/.test(w));if(!(p.taps||[]).length)o.warn.push('No collar yet. Add a hole for the return duct.');return o},
+  dims:p=>[['Grille',`${fr(p.W)} × ${fr(p.H)} (box inside size)`],['Depth',fr(p.L)],['Back','Closed, 1 in. flange cap']]});
+// filter base: the box the furnace sits on, return comes in a side, filter slides in the other side
+T.fbase=Object.assign({},T.plenum,{name:'Filter base (under furnace)',grp:'Fittings and unions',
+  fields:[['W','Furnace width',17.5],['H','Furnace depth',28],['L','Base height',null,{auto:()=>14,hint:'Blank = 14 in.'}],['F','Filter','1',{sel:FILT}],['side','Filter slides in from','right',{sel:[['right','Right side'],['left','Left side'],['top','Front']]}]],
+  init(p){p.taps=[{face:'left',shape:'rect',d:6,w:10,h:22,at:7,off:0,col:2,thru:0}]},
+  noOut:()=>true,
+  geom(p){const across=p.side==='top'?p.W:p.H,taps=(p.taps||[]).concat([slotTap(p.side,p.F,across,Math.min(p.L-2,p.L/2+3))]);
+    const o=T.plenum.geom(Object.assign({},p,{kind:'return',top:'closed',taps}));
+    // flip end for end: the closed pan is the floor, the open end is up under the furnace
+    const L=p.L,m=v=>[L-v[0],v[1],v[2]];o.parts.forEach(pt=>{pt.b=pt.b.map(m);pt.t=pt.t.map(m)});
+    o.ports={in:port([L,0,0],[1,0,0],{w:p.W,h:p.H}),out:port([0,0,0],[1,0,0],{w:p.W,h:p.H})};
+    o.tags=[[`Filter base ${fr(p.W)} × ${fr(p.H)}, ${p.F} in filter`,[0,0,p.H/2+2]],[`${fr(p.L)} tall`,[p.L/2,-p.W/2-3,-p.H/2]]];
+    o.warn=o.warn.filter(w=>!/takeoff/.test(w));const cw=+p.F+1.5,ch=across+1;
+    o.flatPlates=(o.flatPlates||[]).concat([{name:'filter slot cover',qty:1,outline:[[0,0],[cw,0],[cw,ch],[0,ch]],circles:[[cw/2,0.5,0.0938],[cw/2,ch-0.5,0.0938]],bends:[],btxt:'Flat. Two #8 screw holes'}]);
+    return o},
+  dims:p=>[['Size',`${fr(p.W)} × ${fr(p.H)} furnace footprint`],['Height',fr(p.L)],['Filter',`${p.F} in, slides in from the ${p.side==='top'?'front':p.side}`],['Top','Closed, furnace sits on it; cut the furnace return opening on site or add a hole']]});
 T.door={name:'Access door',grp:'Flat and bent',
   fields:[['W','Opening width',12],['H','Opening height',12],['lap','Lap past the opening',1,{adv:1,hint:'How far the door and frame cover past the cut opening on each side'}]],
   geom(p){const o=G({}),L=p.lap,fw=p.W+2*L,fh=p.H+2*L,hr=3/32,ins=L/2;
@@ -1001,7 +1040,7 @@ function selectKeep(i){job.sel=i;renderEditor();update();phTab('edit')}
 let sayT=0;function say(t){const h=$('hint');h.textContent=t;h.classList.add('on');clearTimeout(sayT);sayT=setTimeout(()=>{h.classList.remove('on');h.textContent=holeMode?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it'},3500)}
 function setHoleMode(on){holeMode=on;$('holeBtn').setAttribute('aria-pressed',on);$('view').classList.toggle('holing',on);
   $('hint').textContent=on?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it';if(on)closePop()}
-const HOLE_TYPES=['rect','plenum','trans','pipe','wye','offset','plate'];
+const HOLE_TYPES=['rect','plenum','trans','pipe','wye','offset','plate','rabox','fbase'];
 // ---------- move a part into place in the assembly ----------
 let moveMode=false;
 const HINT0='Drag to spin · pinch to zoom · tap a part to pick it';
@@ -1187,7 +1226,7 @@ function addPlenum(){pushUndo();const p=newPiece('plenum');p.at={x:0,y:0,z:0,r:0
   if(hook){const J=pickXf[0]?hostPort(0,'tap',0,pickXf[0]):null;if(J){const m=r0.at.mate;bestJoint(r0,m,J,false);setJoint(r0,m,J)}renderEditor();update();resolveJoints()}
   say(hook?`Plenum added on the unit, with ${pName(r0,k+1)} hooked to its takeoff. Set the unit's opening size. Undo if you did not want that.`:'Plenum added. Set the unit opening size, then add the trunk.')}
 // add-part picker
-const BLURB={offset:'Moves the duct over or up around a beam',boot:'Floor or ceiling register boot with a round collar',wye:'Round branch at 45° (wye) or 90° (tee)',damper:'Balancing damper, round or rectangular',door:'Access door and frame, flat cut parts',rect:'Rectangular duct, W × H × length',plenum:'Box on the furnace or unit: closed top, trunk takeoff',cap:'Closes the end of a duct or pipe, sized to match',trans:'Rectangle to rectangle, with offsets',elbow:'Rectangular radius elbow, any angle',s2r:'Rectangle to round',pipe:'Round pipe',relbow:'Gored round elbow',reducer:'Round to smaller round',union:'Couplings, draw bands, flex, TDC and S and drive joints',
+const BLURB={frack:'Duct section with a filter slot, channels and cover',rabox:'Box behind a return grille with a collar to the duct',fbase:'Box under the furnace: side return, filter slot',offset:'Moves the duct over or up around a beam',boot:'Floor or ceiling register boot with a round collar',wye:'Round branch at 45° (wye) or 90° (tee)',damper:'Balancing damper, round or rectangular',door:'Access door and frame, flat cut parts',rect:'Rectangular duct, W × H × length',plenum:'Box on the furnace or unit: closed top, trunk takeoff',cap:'Closes the end of a duct or pipe, sized to match',trans:'Rectangle to rectangle, with offsets',elbow:'Rectangular radius elbow, any angle',s2r:'Rectangle to round',pipe:'Round pipe',relbow:'Gored round elbow',reducer:'Round to smaller round',union:'Couplings, draw bands, flex, TDC and S and drive joints',
   plate:'Flat sheet, place round, square and slot cutouts',custom:'Flashing, caps, Z-bars from legs and bends',stand:'Legs, top frame, bracing, foot plates',bracket:'Wall arms with braces, shelf rails',mount:'Rails and cross members, legs optional',hanger:'Trapeze or strap, rod size and spacing',member:'One piece of angle, tube, channel, strut, bar or rod'};
 function openAdd(){
   $('addTabs').innerHTML=GROUPS.map((g,i)=>`<button data-g="${i}" aria-pressed="${i===addG}">${esc(GSHORT[g]||g)}</button>`).join('');
@@ -1214,7 +1253,7 @@ function addFav(i){const f=store.favs[i];if(!f)return;pushUndo();const map={};
   const clean=ps.map(cleanPiece).filter(Boolean);if(!clean.length)return;clean.forEach((p,k)=>p.id=ps[k].id);
   job.pieces.splice(job.sel+1,0,...clean);$('addDlg').close();select(job.sel+1);forceFit=true;update();
   say(clean.length>1?`Added ${f.name} (${clean.length} parts). Use Move / mate to put it in place.`:`Added ${f.name}.`)}
-function addPart(type){if(type==='plenum'){addPlenum();return}pushUndo();const p=newPiece(type,cur());job.pieces.splice(job.sel+1,0,p);$('addDlg').close();select(job.sel+1);
+function addPart(type){if(type==='plenum'){addPlenum();return}pushUndo();const p=newPiece(type,cur());if(type==='fbase')p.at={x:0,y:0,z:-60,r:0,top:0,d:[0,0,1],u:[-1,0,0]};job.pieces.splice(job.sel+1,0,p);$('addDlg').close();select(job.sel+1);
   if(three&&job.pieces.length>1)setMoveMode(true);else say(`Added ${T[type].name}.`)}
 function step(n){
   if(n==='1')openAdd();
