@@ -1891,6 +1891,18 @@ function initShop(){
   $('sReset').addEventListener('click',()=>{prof=Object.assign({},PROF_D,{rate:Object.assign({},RATE_D),pl:JSON.parse(JSON.stringify(PL_D)),book:JSON.parse(JSON.stringify(BOOK_D))});store.prof=prof;save();fillProf();renderCut()});
   $('cqBtn').addEventListener('click',custQuote);
   $('lblBtn').addEventListener('click',printLabels);
+  // test cuts: measured vs intended, then correct the allowance (whole numbers to the nearest 1/32)
+  const r32=v=>Math.round(v*32)/32,useP=(k,v,msg,el)=>{const old=prof[k];prof[k]=Math.max(0,r32(v));store.prof=prof;save();fillProf();renderCut();$(el).textContent=`${msg}: ${fr(old)} → ${fr(prof[k])} in. Saved.`};
+  $('tcDxf').addEventListener('click',async()=>{const tp=Object.assign(newPiece('rect'),{W:12,H:8,L:12,split:2,ends:'sd',label:'Test piece',qty:1,taps:[]}),fl=pieceFlats(tp,0).flats;let x=0;const f={polys:[],circles:[],bends:[]};
+    fl.forEach(a=>{for(let k=0;k<a.qty;k++){a.polys.forEach(p=>f.polys.push(p.map(([u,v])=>[u+x,v])));a.bends.forEach(b=>f.bends.push(b.map(([u,v])=>[u+x,v])));x+=a.w+1}});
+    $('tcSeamMsg').textContent=await saveFile('TDS_test_piece_12x8x12.dxf',dxf(f,$('bendLayer').checked),'application/dxf')});
+  $('tcSeam').addEventListener('click',()=>{const W=parse($('tcW').value),H=parse($('tcH').value),L=parse($('tcL').value),m=[];
+    if(isFinite(W)&&isFinite(H)&&W>6&&H>4){const e=2*(W-12)+2*(H-8);const old=prof.pocket;prof.pocket=Math.max(0.25,r32(prof.pocket-e/2));m.push(`Pittsburgh pocket ${fr(old)} → ${fr(prof.pocket)}`)}
+    if(isFinite(L)&&L>6){const old=prof.sd;prof.sd=Math.max(0,r32(prof.sd-(L-12)/2));m.push(`S and drive ${fr(old)} → ${fr(prof.sd)}`)}
+    if(!m.length){$('tcSeamMsg').textContent='Type the measured width and height, and the length if you have it.';return}
+    store.prof=prof;save();fillProf();renderCut();$('tcSeamMsg').textContent=m.join(' · ')+' in. Saved. Cut another test piece to check.'});
+  $('tcTdc').addEventListener('click',()=>{const L=parse($('tcTL').value),M=parse($('tcTM').value);if(!(L>0&&M>0)){$('tcTdcMsg').textContent='Type both lengths.';return}useP('tdc',prof.tdc-(M-L)/2,'TDC flange allowance','tcTdcMsg')});
+  $('tcBd').addEventListener('click',()=>{const A=parse($('tcA').value),B=parse($('tcB').value);if(!(A>0&&B>0)){$('tcBdMsg').textContent='Type both legs.';return}const d=A+B-6;if(d<0||d>0.5){$('tcBdMsg').textContent=`That works out to ${fr(d)} in, which looks off. Check the strip is 6 in wide and measure outside to outside.`;return}useP('bd',d,'Bend deduction per 90°','tcBdMsg')});
   $('buyPick').addEventListener('change',()=>{const k=$('buyPick').value;if(!k)return;if(job.example){say('Examples are look only. Tap Keep as my job first.');buyUI();return}buyAdd(k==='_'?'':k);renderCut();if(k==='_'){const el=document.querySelector(`[data-bi="${job.buy.length-1}"][data-bf="n"]`);if(el)el.focus()}});
   $('buySug').addEventListener('click',()=>{if(job.example){say('Examples are look only. Tap Keep as my job first.');return}buySuggest()});
   $('buyBox').addEventListener('change',e=>{const t=e.target.closest('[data-bi]');if(!t)return;const b=job.buy[+t.dataset.bi],f=t.dataset.bf;if(f==='n')b.n=t.value.slice(0,120);else{const v=parse(t.value);if(isFinite(v)&&v>=0)b[f]=v}save();renderCut()});

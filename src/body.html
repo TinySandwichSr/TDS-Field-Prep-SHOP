@@ -134,6 +134,22 @@
   <fieldset><legend>Bent parts</legend>
     <label for="s_bd">Bend deduction per 90°</label><input id="s_bd" inputmode="decimal">
   </fieldset>
+  <fieldset id="tcBox"><legend>Dial in with test cuts</legend>
+    <p class="hint">These numbers start as common practice. Cut a test piece, measure it, type what you got, and tap Use it. The app works out the right allowance for your machines.</p>
+    <h4>1. Seams and ends (Pittsburgh, S and drive)</h4>
+    <p class="hint">Save the test piece below: a 12 × 8 × 12 straight in two L halves with S and drive ends. Cut it, form the seams and the S and drive edges, snap it together. Measure the outside.</p>
+    <div class="btns"><button id="tcDxf">Save test piece DXF</button></div>
+    <div class="row3"><div><label for="tcW">Measured width (should be 12)</label><input id="tcW" inputmode="decimal"></div><div><label for="tcH">Measured height (should be 8)</label><input id="tcH" inputmode="decimal"></div><div><label for="tcL">Measured length, edge to edge (should be 12)</label><input id="tcL" inputmode="decimal"></div></div>
+    <div class="btns"><button id="tcSeam" class="pri">Use it</button></div><p class="hint" id="tcSeamMsg"></p>
+    <h4>2. TDC flange</h4>
+    <p class="hint">Make any TDC straight from the app, then measure it flange face to flange face.</p>
+    <div class="row"><div><label for="tcTL">Length it should be</label><input id="tcTL" inputmode="decimal" value="48"></div><div><label for="tcTM">Length you measured</label><input id="tcTM" inputmode="decimal"></div></div>
+    <div class="btns"><button id="tcTdc" class="pri">Use it</button></div><p class="hint" id="tcTdcMsg"></p>
+    <h4>3. Bend deduction (brake)</h4>
+    <p class="hint">Shear a strip 6 in wide. Bend it 90° on a line 2 in from one edge. Measure both outside legs.</p>
+    <div class="row"><div><label for="tcA">Short leg, outside</label><input id="tcA" inputmode="decimal"></div><div><label for="tcB">Long leg, outside</label><input id="tcB" inputmode="decimal"></div></div>
+    <div class="btns"><button id="tcBd" class="pri">Use it</button></div><p class="hint" id="tcBdMsg"></p>
+  </fieldset>
   <fieldset><legend>Quote rates</legend>
     <div class="row3"><div><label for="s_scrap">Scrap factor %</label><input id="s_scrap" inputmode="decimal"></div>
     <div><label for="s_markup">Markup %</label><input id="s_markup" inputmode="decimal"></div>
