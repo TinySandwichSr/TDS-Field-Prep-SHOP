@@ -2,12 +2,13 @@
 <nav><a href="#build" id="tBuild" aria-current="page">Build</a><a href="#print" id="tPrint">Print</a><!--#SHOP--><a href="#cut-files" id="tCut">Cut files</a><!--#END--><a href="#how-to" id="tHow">How to</a></nav></header>
 
 <main id="pBuild">
-<div class="jobstrip" id="jobStrip"><div class="jsname"><small id="jsLbl">Job</small><span id="jsName"></span></div>
+<div class="jobstrip" id="jobStrip"><div class="jsname"><small><span id="jsLbl">Job</span> <span id="jsSt"></span></small><span id="jsName"></span></div>
 <div class="jsb"><button id="jOpen" class="jso">Open job</button><button id="jNew">+ New job</button><button id="jSave">Save job</button><button id="jsKeep" hidden>Keep as my job</button><button id="jsClose" class="jsc">✕ Close job</button></div></div>
 <ol class="steps" aria-label="How it works"><li><button data-step="1"><b>1</b> Pick<span> a part</span></button></li><li><button data-step="2"><b>2</b> Snap<span> it on</span></button></li><li><button data-step="3"><b>3</b> Check<span> sizes</span></button></li><li><button data-step="4" class="go"><b>4</b> <span>Send for quote</span><em>Quote</em></button></li></ol>
-<aside>
-  <details class="info" id="jobDet"><summary>Job details: <span id="jobTitle" style="margin-left:6px"></span></summary>
-    <label for="jName">Job name</label><input id="jName" placeholder="Smith Dental RTU 2">
+<aside id="side" data-tab="parts">
+  <div class="ptabs" role="tablist" aria-label="Panel"><button data-pt="parts" role="tab">Parts</button><button data-pt="edit" role="tab">Edit part</button><button data-pt="job" role="tab">Job info<span id="ptJobN"></span></button></div>
+  <details class="info" id="jobDet" data-sec="job"><summary>Job details: <span id="jobTitle" style="margin-left:6px"></span></summary>
+    <div class="row"><div style="flex:2"><label for="jName">Job name</label><input id="jName" placeholder="Smith Dental RTU 2"></div><div><label for="jStatus">Status</label><select id="jStatus"></select></div></div>
     <div class="row"><div><label for="jCust">Customer</label><input id="jCust"></div>
     <div><label for="jSite">Site / address</label><input id="jSite"></div></div>
     <div class="row"><div><label for="jTech">Tech</label><input id="jTech" autocomplete="name"></div>
@@ -15,13 +16,17 @@
     <div class="row"><div><label for="jGauge">Default gauge</label><select id="jGauge"></select></div>
     <div><label for="jNeed">Needed by</label><input id="jNeed" type="date"></div></div>
     <label for="jNotes">Job notes</label><textarea id="jNotes" class="note" placeholder="Access, insulation, liner, anything the shop should know"></textarea>
+    <label>Site photos <span id="phCount" class="hint" style="font-weight:400"></span></label>
+    <button id="phAdd" class="phadd">📷 Add site photos</button><input type="file" id="phInput" accept="image/*" multiple hidden>
+    <p class="hint" style="margin-top:4px">Take or pick pictures of the unit, the space and the old duct. They go on the print and the quote email.</p>
+    <div id="phGrid" class="phgrid"></div>
   </details>
 
-  <label>Pieces <span class="hint" style="font-weight:400">(duct joins in this order)</span></label>
+  <div data-sec="parts"><label>Pieces <span class="hint" style="font-weight:400">(duct joins in this order)</span></label>
   <ul class="plist" id="plist"></ul>
-  <button class="pri" id="addBtn" style="width:100%;margin-top:8px">+ Add a part</button><p class="hint" style="margin-top:4px">New duct pieces start at the size of the piece before them.</p>
+  <button class="pri" id="addBtn" style="width:100%;margin-top:8px">+ Add a part</button><p class="hint" style="margin-top:4px">New duct pieces start at the size of the piece before them.</p></div>
 
-  <fieldset id="ed"><legend id="edT">Piece</legend>
+  <fieldset id="ed" data-sec="edit"><legend id="edT">Piece</legend>
     <div class="row"><div><label for="pLabel">Label</label><input id="pLabel" placeholder="e.g. Supply drop, Rack 1"></div>
     <div><label for="pQty">Qty</label><input id="pQty" inputmode="numeric"></div></div>
     <div id="fields"></div>
@@ -41,7 +46,7 @@
     <div id="pwarn"></div>
     <div class="btns"><button id="dupBtn">Duplicate</button><button id="upBtn" aria-label="Move up">↑</button><button id="dnBtn" aria-label="Move down">↓</button><button id="delBtn">Delete</button></div>
   </fieldset>
-  <p class="hint">Type 35 7/8, 35-7/8 or 35.875. All sizes in inches.</p>
+  <p class="hint" data-sec="edit">Type 35 7/8, 35-7/8 or 35.875. All sizes in inches.</p>
   <a class="go" href="#print">Print and send for quote →</a>
 </aside>
 
@@ -82,6 +87,13 @@
   <div class="btns flatbtns" id="dxfBtns"></div>
   <div class="btns"><button id="dxfAll" class="pri">Save all DXFs</button></div>
   <p class="hint" id="dxfMsg"></p>
+  <h2>Nested sheets</h2>
+  <p class="hint">Every flat part packed onto sheets by gauge, to save steel and table time. Parts may be turned 90°. One DXF per sheet.</p>
+  <div class="row3"><div><label for="s_sW">Sheet width</label><input id="s_sW" inputmode="decimal"></div><div><label for="s_sH">Sheet length</label><input id="s_sH" inputmode="decimal"></div><div><label for="s_gap">Space between parts</label><input id="s_gap" inputmode="decimal"></div></div>
+  <p class="hint" id="nestSum"></p><div id="nestWarn"></div>
+  <div class="btns flatbtns" id="nestBox"></div>
+  <div class="btns"><button id="nestAll" class="pri">Save all sheets</button></div>
+  <p class="hint" id="nestMsg"></p>
   <h2>3D model</h2>
   <p class="hint">The whole assembly as one STL file (inches, Z up), for CAD, a 3D viewer or the customer.</p>
   <div class="btns"><button id="stlBtn" class="pri">Save 3D model (STL)</button></div>
@@ -92,8 +104,10 @@
   <div id="memBox"><h2>Stock cut list</h2>
   <table class="stack" id="mem"><thead><tr><th>Part</th><th>Stock</th><th>Cut length</th><th>Ends</th><th>Qty</th></tr></thead><tbody></tbody></table></div>
   <h2>Quote helper</h2>
-  <p class="hint">Rough numbers from the flat sizes. Set your rates under Shop settings.</p>
+  <p class="hint">Material from the flat sizes and stock, labor by operation (cuts, bends, rolling, assembly), then markup and tax. Set your numbers under Shop settings.</p>
   <table class="qt" id="quote"><thead><tr><th>Gauge</th><th>Sheet area</th><th>Weight</th><th>Material</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
+  <div class="btns"><button id="cqBtn" class="pri">Customer quote (print or PDF)</button></div>
+  <div id="custQ"></div>
   <details class="more"><summary>Shop settings</summary>
   <p class="hint">Starts on common industry numbers (inches). Change any of them to match your machines; Reset puts the standard numbers back.</p>
   <fieldset><legend>Seams</legend>
@@ -111,10 +125,21 @@
     <label for="s_bd">Bend deduction per 90°</label><input id="s_bd" inputmode="decimal">
   </fieldset>
   <fieldset><legend>Quote rates</legend>
-    <div class="row"><div><label for="s_scrap">Scrap factor %</label><input id="s_scrap" inputmode="decimal"></div>
-    <div><label for="s_labor">Labor $ per piece</label><input id="s_labor" inputmode="decimal"></div></div>
+    <div class="row3"><div><label for="s_scrap">Scrap factor %</label><input id="s_scrap" inputmode="decimal"></div>
+    <div><label for="s_markup">Markup %</label><input id="s_markup" inputmode="decimal"></div>
+    <div><label for="s_tax">Sales tax % (material)</label><input id="s_tax" inputmode="decimal"></div></div>
     <label for="s_steel">Structural steel $ per lb</label><input id="s_steel" inputmode="decimal">
     <div id="rateBox"></div>
+  </fieldset>
+  <fieldset><legend>Labor (minutes)</legend>
+    <label for="s_hr">Shop rate $ per hour</label><input id="s_hr" inputmode="decimal">
+    <div class="row3"><div><label for="s_mCut">Cut each flat part</label><input id="s_mCut" inputmode="decimal"></div>
+    <div><label for="s_mBend">Each bend</label><input id="s_mBend" inputmode="decimal"></div>
+    <div><label for="s_mRoll">Roll a round part</label><input id="s_mRoll" inputmode="decimal"></div></div>
+    <div class="row3"><div><label for="s_mAsm">Assemble a straight</label><input id="s_mAsm" inputmode="decimal"></div>
+    <div><label for="s_mFit">Assemble a fitting</label><input id="s_mFit" inputmode="decimal"></div>
+    <div><label for="s_mMem">Cut and weld a stock piece</label><input id="s_mMem" inputmode="decimal"></div></div>
+    <input id="s_labor" type="hidden">
   </fieldset>
   <p class="hint">Set these to your shop's numbers. They stay on this device.</p>
   <button id="sReset">Reset to standard</button>
@@ -185,11 +210,13 @@
 
 <dialog id="addDlg"><h2 style="margin-top:4px">Add a part</h2>
 <p class="hint">It goes after the part you have picked. Duct parts join to its end and start at its size.</p>
+<div class="gtabs" id="addTabs"></div>
 <div id="addGrid"></div>
 <div class="btns"><button id="addClose">Close</button></div></dialog>
 
 <dialog id="jobsDlg"><h2 style="margin-top:4px">Open a job</h2>
-<h3 style="margin:10px 0 4px">Your saved jobs</h3><p class="hint">Saved on this device. Tap one to open it.</p>
+<h3 style="margin:10px 0 4px">Your saved jobs</h3><p class="hint">Saved on this device. Tap one to open it. Change its status in the box under it.</p>
+<div class="gtabs" id="jobsF"><button data-jf="all">All</button><button data-jf="open">Not done</button><button data-jf="done">Done</button></div>
 <ul class="plist" id="jobsList"></ul>
 <h3 style="margin:14px 0 4px">Examples</h3><p class="hint">Opens a finished job to look over. Your own job is kept: tap Close example to go back to it.</p>
 <div class="btns" id="exBtns"><button data-ex="commercial">Commercial: office RTU supply</button><button data-ex="residential">Residential: basement furnace</button></div>
@@ -198,6 +225,7 @@
 <!--#SHOP--><dialog id="flatDlg" class="flatdlg"><h2 style="margin-top:4px" id="flatT"></h2><p class="hint" id="flatInfo"></p>
 <div id="flatBox"></div><p class="hint"><span style="color:#b91c1c;font-weight:700">Red</span> = cut line (includes seam and end allowances) · <span style="color:#2563eb;font-weight:700">Blue dashes</span> = bend</p>
 <div class="btns"><button id="flatPrev">‹ Previous</button><button id="flatNext">Next ›</button><button id="flatSave" class="pri">Save DXF</button><button id="flatClose">Close</button></div><p class="hint" id="flatMsg"></p></dialog><!--#END-->
+<dialog id="phDlg" class="phdlg"><img id="phBig" alt="Site photo"><p id="phCap" class="hint"></p><div class="btns"><button id="phDlgClose">Close</button></div></dialog>
 <dialog id="airDlg" class="airdlg"><h2 style="margin-top:4px">Airflow</h2>
 <p class="hint">Enter what is on the unit's nameplate or spec sheet. The app sends that air down the run, splits it at every open end and tap by size, and checks each duct's speed.</p>
 <div id="airForm"></div>
