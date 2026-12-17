@@ -5,8 +5,9 @@
 <div class="jobstrip" id="jobStrip"><div class="jsname"><small id="jsLbl">Job</small><span id="jsName"></span></div>
 <div class="jsb"><button id="jOpen" class="jso">Open job</button><button id="jNew">+ New job</button><button id="jSave">Save job</button><button id="jsKeep" hidden>Keep as my job</button><button id="jsClose" class="jsc">✕ Close job</button></div></div>
 <ol class="steps" aria-label="How it works"><li><button data-step="1"><b>1</b> Pick<span> a part</span></button></li><li><button data-step="2"><b>2</b> Snap<span> it on</span></button></li><li><button data-step="3"><b>3</b> Check<span> sizes</span></button></li><li><button data-step="4" class="go"><b>4</b> <span>Send for quote</span><em>Quote</em></button></li></ol>
-<aside>
-  <details class="info" id="jobDet"><summary>Job details: <span id="jobTitle" style="margin-left:6px"></span></summary>
+<aside id="side" data-tab="parts">
+  <div class="ptabs" role="tablist" aria-label="Panel"><button data-pt="parts" role="tab">Parts</button><button data-pt="edit" role="tab">Edit part</button><button data-pt="job" role="tab">Job info</button></div>
+  <details class="info" id="jobDet" data-sec="job"><summary>Job details: <span id="jobTitle" style="margin-left:6px"></span></summary>
     <label for="jName">Job name</label><input id="jName" placeholder="Smith Dental RTU 2">
     <div class="row"><div><label for="jCust">Customer</label><input id="jCust"></div>
     <div><label for="jSite">Site / address</label><input id="jSite"></div></div>
@@ -17,11 +18,11 @@
     <label for="jNotes">Job notes</label><textarea id="jNotes" class="note" placeholder="Access, insulation, liner, anything the shop should know"></textarea>
   </details>
 
-  <label>Pieces <span class="hint" style="font-weight:400">(duct joins in this order)</span></label>
+  <div data-sec="parts"><label>Pieces <span class="hint" style="font-weight:400">(duct joins in this order)</span></label>
   <ul class="plist" id="plist"></ul>
-  <button class="pri" id="addBtn" style="width:100%;margin-top:8px">+ Add a part</button><p class="hint" style="margin-top:4px">New duct pieces start at the size of the piece before them.</p>
+  <button class="pri" id="addBtn" style="width:100%;margin-top:8px">+ Add a part</button><p class="hint" style="margin-top:4px">New duct pieces start at the size of the piece before them.</p></div>
 
-  <fieldset id="ed"><legend id="edT">Piece</legend>
+  <fieldset id="ed" data-sec="edit"><legend id="edT">Piece</legend>
     <div class="row"><div><label for="pLabel">Label</label><input id="pLabel" placeholder="e.g. Supply drop, Rack 1"></div>
     <div><label for="pQty">Qty</label><input id="pQty" inputmode="numeric"></div></div>
     <div id="fields"></div>
@@ -41,7 +42,7 @@
     <div id="pwarn"></div>
     <div class="btns"><button id="dupBtn">Duplicate</button><button id="upBtn" aria-label="Move up">↑</button><button id="dnBtn" aria-label="Move down">↓</button><button id="delBtn">Delete</button></div>
   </fieldset>
-  <p class="hint">Type 35 7/8, 35-7/8 or 35.875. All sizes in inches.</p>
+  <p class="hint" data-sec="edit">Type 35 7/8, 35-7/8 or 35.875. All sizes in inches.</p>
   <a class="go" href="#print">Print and send for quote →</a>
 </aside>
 
@@ -185,6 +186,7 @@
 
 <dialog id="addDlg"><h2 style="margin-top:4px">Add a part</h2>
 <p class="hint">It goes after the part you have picked. Duct parts join to its end and start at its size.</p>
+<div class="gtabs" id="addTabs"></div>
 <div id="addGrid"></div>
 <div class="btns"><button id="addClose">Close</button></div></dialog>
 

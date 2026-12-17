@@ -869,7 +869,7 @@ function onPick(hit){
   if(p.type==='plate'&&pt){const i=(p.cuts||[]).findIndex(c=>Math.hypot(c.x-pt[0],c.y-pt[1])<=Math.max(c.d||0,c.w||0,c.h||0)/2+0.75);if(i>=0){if(job.sel!==pi)selectKeep(pi);openPop(pi,'cut',i);return}}
   closePop();if(job.sel!==pi)selectKeep(pi);
 }
-function selectKeep(i){job.sel=i;renderEditor();update()}
+function selectKeep(i){job.sel=i;renderEditor();update();phTab('edit')}
 let sayT=0;function say(t){const h=$('hint');h.textContent=t;h.classList.add('on');clearTimeout(sayT);sayT=setTimeout(()=>{h.classList.remove('on');h.textContent=holeMode?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it'},3500)}
 function setHoleMode(on){holeMode=on;$('holeBtn').setAttribute('aria-pressed',on);$('view').classList.toggle('holing',on);
   $('hint').textContent=on?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it';if(on)closePop()}
@@ -1062,8 +1062,14 @@ function addPlenum(){pushUndo();const p=newPiece('plenum');p.at={x:0,y:0,z:0,r:0
 const BLURB={rect:'Rectangular duct, W × H × length',plenum:'Box on the furnace or unit: closed top, trunk takeoff',cap:'Closes the end of a duct or pipe, sized to match',trans:'Rectangle to rectangle, with offsets',elbow:'Rectangular radius elbow, any angle',s2r:'Rectangle to round',pipe:'Round pipe',relbow:'Gored round elbow',reducer:'Round to smaller round',union:'Couplings, draw bands, flex, TDC and S and drive joints',
   plate:'Flat sheet, place round, square and slot cutouts',custom:'Flashing, caps, Z-bars from legs and bends',stand:'Legs, top frame, bracing, foot plates',bracket:'Wall arms with braces, shelf rails',mount:'Rails and cross members, legs optional',hanger:'Trapeze or strap, rod size and spacing',member:'One piece of angle, tube, channel, strut, bar or rod'};
 function openAdd(){
-  $('addGrid').innerHTML=GROUPS.map(g=>`<h3>${esc(g)}</h3><div class="tgrid">${TYPES.filter(k=>T[k].grp===g).map(k=>`<button data-add="${k}"><b>${esc(T[k].name)}</b><small>${esc(BLURB[k]||'')}</small></button>`).join('')}</div>`).join('');
-  $('addDlg').showModal()}
+  $('addTabs').innerHTML=GROUPS.map((g,i)=>`<button data-g="${i}" aria-pressed="${i===addG}">${esc(GSHORT[g]||g)}</button>`).join('');
+  $('addGrid').dataset.g=addG;
+  $('addGrid').innerHTML=GROUPS.map((g,i)=>`<section data-gi="${i}"><h3>${esc(g)}</h3><div class="tgrid">${TYPES.filter(k=>T[k].grp===g).map(k=>`<button data-add="${k}"><b>${esc(T[k].name)}</b><small>${esc(BLURB[k]||'')}</small></button>`).join('')}</div></section>`).join('');
+  if(!$('addDlg').open)$('addDlg').showModal()}
+let addG=0;const GSHORT={'Duct':'Duct','Fittings and unions':'Fittings','Flat and bent':'Flat / bent','Racks, stands and hangers':'Racks & hangers'};
+// phone: one panel section at a time (Parts / Edit part / Job info) instead of one long scroll
+const phone=()=>matchMedia('(max-width:860px)').matches;
+function phTab(t){$('side').dataset.tab=t;document.querySelectorAll('.ptabs [data-pt]').forEach(b=>b.setAttribute('aria-selected',b.dataset.pt===t));if(t==='job')$('jobDet').open=true}
 function addPart(type){if(type==='plenum'){addPlenum();return}pushUndo();const p=newPiece(type,cur());job.pieces.splice(job.sel+1,0,p);$('addDlg').close();select(job.sel+1);
   if(three&&job.pieces.length>1)setMoveMode(true);else say(`Added ${T[type].name}.`)}
 function step(n){
@@ -1154,7 +1160,7 @@ function update(){
   if($('pAir').innerHTML!==airH)$('pAir').innerHTML=airH; // keep the button in place so a tap right after typing still lands
   if(forceFit||!userMoved)setView(p.type==='plate'&&!showAll?'top':'iso');forceFit=false;
 }
-function select(i){job.sel=i;forceFit=!showAll;renderEditor();update()}
+function select(i){job.sel=i;forceFit=!showAll;renderEditor();update();phTab('edit')}
 // adapter recommendations shown right in the 3D view, so they can't be missed
 let fixAt=0,fixHide='';
 function fixBarUI(){const L=runMsgs.filter(x=>typeof x==='object'&&x.fix!=null&&runFixes[x.fix]&&adapterFor(runFixes[x.fix].up,runFixes[x.fix].down));
@@ -1525,10 +1531,13 @@ function initShop(){
 function init(){
   fillJob();renderEditor();
   if(!job.name&&job.pieces.length===1)$('jobDet').open=true;
+  phTab('parts');
   JOBF.forEach(([id,k])=>$(id).addEventListener('input',()=>{job[k]=$(id).value;save();renderList()}));
   $('jGauge').addEventListener('change',()=>{job.gauge=$('jGauge').value;save();refreshAuto()});
   $('plist').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)select(+b.dataset.i)});
   $('addBtn').addEventListener('click',openAdd);$('addBtn2').addEventListener('click',openAdd);
+  $('addTabs').addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(b){addG=+b.dataset.g;openAdd()}});
+  document.querySelector('.ptabs').addEventListener('click',e=>{const b=e.target.closest('[data-pt]');if(b)phTab(b.dataset.pt)});
   $('addGrid').addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(b)addPart(b.dataset.add)});
   $('addClose').addEventListener('click',()=>$('addDlg').close());
   $('rmBtn').addEventListener('click',removePart);$('undoBtn').addEventListener('click',undo);
@@ -1597,7 +1606,7 @@ function init(){
   $('allBtn').setAttribute('aria-pressed',showAll);
   $('allBtn').addEventListener('click',e=>{showAll=!showAll;store.view=showAll?'run':'piece';e.currentTarget.setAttribute('aria-pressed',showAll);closePop();forceFit=true;update()});
   // jobs
-  $('jNew').addEventListener('click',()=>{pushUndo();closePop();const kept=!job.example&&!blankJob(job);if(kept)storeJob();delete store.prevJob;loadJob(newJob());$('jobDet').open=true;say(kept?'Your last job is saved in Open job. Started a new job.':'Started a new job.')});
+  $('jNew').addEventListener('click',()=>{pushUndo();closePop();const kept=!job.example&&!blankJob(job);if(kept)storeJob();delete store.prevJob;loadJob(newJob());$('jobDet').open=true;phTab('job');say(kept?'Your last job is saved in Open job. Started a new job.':'Started a new job.')});
   $('jSave').addEventListener('click',()=>{if(job.example){$('jsKeep').click();return}const i=store.jobs.findIndex(j=>j.job.id===job.id),e={saved:Date.now(),job:JSON.parse(JSON.stringify(job))};if(i>=0)store.jobs[i]=e;else store.jobs.unshift(e);save();$('jSave').textContent='Saved';setTimeout(()=>$('jSave').textContent='Save job',1500)});
   $('jOpen').addEventListener('click',()=>{jobsList();$('jobsDlg').showModal()});
   $('jsClose').addEventListener('click',closeJob);

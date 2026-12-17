@@ -229,6 +229,31 @@ fieldset.tap button{margin-top:8px}
 #flatBox svg{width:100%;height:min(62vh,640px);display:block}
 
 .aterm .capb{min-height:30px;padding:2px 10px;font-size:13px;margin-left:6px;vertical-align:middle}
+/* phone cleanup: panel tabs, one-row job bar, compact add dialog and view buttons */
+.ptabs,.gtabs{display:none}
+@media(max-width:860px){
+  .ptabs{display:flex;gap:4px;position:sticky;top:0;z-index:5;background:#fff;margin:-4px -4px 10px;padding:6px 4px;border-bottom:1px solid #e1e6e9}
+  .ptabs button{flex:1;padding:10px 4px;font-size:15px;font-weight:700;border-radius:10px;background:#f1f4f6;color:#0b1a12;border:2px solid #f1f4f6}
+  .ptabs button[aria-selected=true]{background:#0b1a12;color:#fff;border-color:#0b1a12}
+  #side:not([data-tab=parts]) [data-sec=parts],#side:not([data-tab=edit]) [data-sec=edit],#side:not([data-tab=job]) [data-sec=job]{display:none}
+  #side[data-tab=job] #jobDet>summary{display:none}
+  .gtabs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px}
+  .gtabs button{padding:8px 12px;font-size:14px;font-weight:700;border-radius:999px}
+  .gtabs button[aria-pressed=true]{background:#ff6b1a;color:#fff;border-color:#ff6b1a}
+  #addGrid section{display:none}#addGrid[data-g="0"] section[data-gi="0"],#addGrid[data-g="1"] section[data-gi="1"],#addGrid[data-g="2"] section[data-gi="2"],#addGrid[data-g="3"] section[data-gi="3"],#addGrid[data-g="4"] section[data-gi="4"]{display:block}
+  #addGrid h3{display:none}
+  .tgrid{grid-template-columns:1fr 1fr;gap:6px}.tgrid button{padding:8px 9px}.tgrid b{font-size:15px}.tgrid small{font-size:12px;line-height:1.25}
+  .tapHint{display:none}
+}
+@media(max-width:600px){
+  .jobstrip{padding:6px 8px;gap:6px}#jsName{font-size:16px}
+  .jobstrip .jsb{grid-template-columns:repeat(4,1fr)!important;gap:4px}
+  .jobstrip button{padding:9px 2px!important;font-size:13px!important;border-radius:8px}
+  .jobstrip.ex .jsc{grid-column:auto!important}
+  #view .abar{gap:4px;left:6px;right:6px;top:6px}#view .abar button{padding:6px 7px;font-size:13px;min-height:0}
+  #view .vbar{gap:3px}#view .vbar button{padding:6px 7px;font-size:13px;min-height:0}
+  .gtabs button{padding:6px 10px;font-size:13px}
+}
 
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -242,8 +267,9 @@ fieldset.tap button{margin-top:8px}
 <div class="jobstrip" id="jobStrip"><div class="jsname"><small id="jsLbl">Job</small><span id="jsName"></span></div>
 <div class="jsb"><button id="jOpen" class="jso">Open job</button><button id="jNew">+ New job</button><button id="jSave">Save job</button><button id="jsKeep" hidden>Keep as my job</button><button id="jsClose" class="jsc">✕ Close job</button></div></div>
 <ol class="steps" aria-label="How it works"><li><button data-step="1"><b>1</b> Pick<span> a part</span></button></li><li><button data-step="2"><b>2</b> Snap<span> it on</span></button></li><li><button data-step="3"><b>3</b> Check<span> sizes</span></button></li><li><button data-step="4" class="go"><b>4</b> <span>Send for quote</span><em>Quote</em></button></li></ol>
-<aside>
-  <details class="info" id="jobDet"><summary>Job details: <span id="jobTitle" style="margin-left:6px"></span></summary>
+<aside id="side" data-tab="parts">
+  <div class="ptabs" role="tablist" aria-label="Panel"><button data-pt="parts" role="tab">Parts</button><button data-pt="edit" role="tab">Edit part</button><button data-pt="job" role="tab">Job info</button></div>
+  <details class="info" id="jobDet" data-sec="job"><summary>Job details: <span id="jobTitle" style="margin-left:6px"></span></summary>
     <label for="jName">Job name</label><input id="jName" placeholder="Smith Dental RTU 2">
     <div class="row"><div><label for="jCust">Customer</label><input id="jCust"></div>
     <div><label for="jSite">Site / address</label><input id="jSite"></div></div>
@@ -254,11 +280,11 @@ fieldset.tap button{margin-top:8px}
     <label for="jNotes">Job notes</label><textarea id="jNotes" class="note" placeholder="Access, insulation, liner, anything the shop should know"></textarea>
   </details>
 
-  <label>Pieces <span class="hint" style="font-weight:400">(duct joins in this order)</span></label>
+  <div data-sec="parts"><label>Pieces <span class="hint" style="font-weight:400">(duct joins in this order)</span></label>
   <ul class="plist" id="plist"></ul>
-  <button class="pri" id="addBtn" style="width:100%;margin-top:8px">+ Add a part</button><p class="hint" style="margin-top:4px">New duct pieces start at the size of the piece before them.</p>
+  <button class="pri" id="addBtn" style="width:100%;margin-top:8px">+ Add a part</button><p class="hint" style="margin-top:4px">New duct pieces start at the size of the piece before them.</p></div>
 
-  <fieldset id="ed"><legend id="edT">Piece</legend>
+  <fieldset id="ed" data-sec="edit"><legend id="edT">Piece</legend>
     <div class="row"><div><label for="pLabel">Label</label><input id="pLabel" placeholder="e.g. Supply drop, Rack 1"></div>
     <div><label for="pQty">Qty</label><input id="pQty" inputmode="numeric"></div></div>
     <div id="fields"></div>
@@ -278,7 +304,7 @@ fieldset.tap button{margin-top:8px}
     <div id="pwarn"></div>
     <div class="btns"><button id="dupBtn">Duplicate</button><button id="upBtn" aria-label="Move up">↑</button><button id="dnBtn" aria-label="Move down">↓</button><button id="delBtn">Delete</button></div>
   </fieldset>
-  <p class="hint">Type 35 7/8, 35-7/8 or 35.875. All sizes in inches.</p>
+  <p class="hint" data-sec="edit">Type 35 7/8, 35-7/8 or 35.875. All sizes in inches.</p>
   <a class="go" href="#print">Print and send for quote →</a>
 </aside>
 
@@ -418,10 +444,11 @@ fieldset.tap button{margin-top:8px}
   <a class="go" href="#build">Start building →</a>
 </section>
 
-<footer class="copy">© 2026 TDS Fabrication LLC, all rights reserved · Field Prep Shop, Dec 15 2026</footer>
+<footer class="copy">© 2026 TDS Fabrication LLC, all rights reserved · Field Prep Shop, Dec 17 2026</footer>
 
 <dialog id="addDlg"><h2 style="margin-top:4px">Add a part</h2>
 <p class="hint">It goes after the part you have picked. Duct parts join to its end and start at its size.</p>
+<div class="gtabs" id="addTabs"></div>
 <div id="addGrid"></div>
 <div class="btns"><button id="addClose">Close</button></div></dialog>
 
@@ -2372,7 +2399,7 @@ function onPick(hit){
   if(p.type==='plate'&&pt){const i=(p.cuts||[]).findIndex(c=>Math.hypot(c.x-pt[0],c.y-pt[1])<=Math.max(c.d||0,c.w||0,c.h||0)/2+0.75);if(i>=0){if(job.sel!==pi)selectKeep(pi);openPop(pi,'cut',i);return}}
   closePop();if(job.sel!==pi)selectKeep(pi);
 }
-function selectKeep(i){job.sel=i;renderEditor();update()}
+function selectKeep(i){job.sel=i;renderEditor();update();phTab('edit')}
 let sayT=0;function say(t){const h=$('hint');h.textContent=t;h.classList.add('on');clearTimeout(sayT);sayT=setTimeout(()=>{h.classList.remove('on');h.textContent=holeMode?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it'},3500)}
 function setHoleMode(on){holeMode=on;$('holeBtn').setAttribute('aria-pressed',on);$('view').classList.toggle('holing',on);
   $('hint').textContent=on?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it';if(on)closePop()}
@@ -2565,8 +2592,14 @@ function addPlenum(){pushUndo();const p=newPiece('plenum');p.at={x:0,y:0,z:0,r:0
 const BLURB={rect:'Rectangular duct, W × H × length',plenum:'Box on the furnace or unit: closed top, trunk takeoff',cap:'Closes the end of a duct or pipe, sized to match',trans:'Rectangle to rectangle, with offsets',elbow:'Rectangular radius elbow, any angle',s2r:'Rectangle to round',pipe:'Round pipe',relbow:'Gored round elbow',reducer:'Round to smaller round',union:'Couplings, draw bands, flex, TDC and S and drive joints',
   plate:'Flat sheet, place round, square and slot cutouts',custom:'Flashing, caps, Z-bars from legs and bends',stand:'Legs, top frame, bracing, foot plates',bracket:'Wall arms with braces, shelf rails',mount:'Rails and cross members, legs optional',hanger:'Trapeze or strap, rod size and spacing',member:'One piece of angle, tube, channel, strut, bar or rod'};
 function openAdd(){
-  $('addGrid').innerHTML=GROUPS.map(g=>`<h3>${esc(g)}</h3><div class="tgrid">${TYPES.filter(k=>T[k].grp===g).map(k=>`<button data-add="${k}"><b>${esc(T[k].name)}</b><small>${esc(BLURB[k]||'')}</small></button>`).join('')}</div>`).join('');
-  $('addDlg').showModal()}
+  $('addTabs').innerHTML=GROUPS.map((g,i)=>`<button data-g="${i}" aria-pressed="${i===addG}">${esc(GSHORT[g]||g)}</button>`).join('');
+  $('addGrid').dataset.g=addG;
+  $('addGrid').innerHTML=GROUPS.map((g,i)=>`<section data-gi="${i}"><h3>${esc(g)}</h3><div class="tgrid">${TYPES.filter(k=>T[k].grp===g).map(k=>`<button data-add="${k}"><b>${esc(T[k].name)}</b><small>${esc(BLURB[k]||'')}</small></button>`).join('')}</div></section>`).join('');
+  if(!$('addDlg').open)$('addDlg').showModal()}
+let addG=0;const GSHORT={'Duct':'Duct','Fittings and unions':'Fittings','Flat and bent':'Flat / bent','Racks, stands and hangers':'Racks & hangers'};
+// phone: one panel section at a time (Parts / Edit part / Job info) instead of one long scroll
+const phone=()=>matchMedia('(max-width:860px)').matches;
+function phTab(t){$('side').dataset.tab=t;document.querySelectorAll('.ptabs [data-pt]').forEach(b=>b.setAttribute('aria-selected',b.dataset.pt===t));if(t==='job')$('jobDet').open=true}
 function addPart(type){if(type==='plenum'){addPlenum();return}pushUndo();const p=newPiece(type,cur());job.pieces.splice(job.sel+1,0,p);$('addDlg').close();select(job.sel+1);
   if(three&&job.pieces.length>1)setMoveMode(true);else say(`Added ${T[type].name}.`)}
 function step(n){
@@ -2657,7 +2690,7 @@ function update(){
   if($('pAir').innerHTML!==airH)$('pAir').innerHTML=airH; // keep the button in place so a tap right after typing still lands
   if(forceFit||!userMoved)setView(p.type==='plate'&&!showAll?'top':'iso');forceFit=false;
 }
-function select(i){job.sel=i;forceFit=!showAll;renderEditor();update()}
+function select(i){job.sel=i;forceFit=!showAll;renderEditor();update();phTab('edit')}
 // adapter recommendations shown right in the 3D view, so they can't be missed
 let fixAt=0,fixHide='';
 function fixBarUI(){const L=runMsgs.filter(x=>typeof x==='object'&&x.fix!=null&&runFixes[x.fix]&&adapterFor(runFixes[x.fix].up,runFixes[x.fix].down));
@@ -3026,10 +3059,13 @@ function initShop(){
 function init(){
   fillJob();renderEditor();
   if(!job.name&&job.pieces.length===1)$('jobDet').open=true;
+  phTab('parts');
   JOBF.forEach(([id,k])=>$(id).addEventListener('input',()=>{job[k]=$(id).value;save();renderList()}));
   $('jGauge').addEventListener('change',()=>{job.gauge=$('jGauge').value;save();refreshAuto()});
   $('plist').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)select(+b.dataset.i)});
   $('addBtn').addEventListener('click',openAdd);$('addBtn2').addEventListener('click',openAdd);
+  $('addTabs').addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(b){addG=+b.dataset.g;openAdd()}});
+  document.querySelector('.ptabs').addEventListener('click',e=>{const b=e.target.closest('[data-pt]');if(b)phTab(b.dataset.pt)});
   $('addGrid').addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(b)addPart(b.dataset.add)});
   $('addClose').addEventListener('click',()=>$('addDlg').close());
   $('rmBtn').addEventListener('click',removePart);$('undoBtn').addEventListener('click',undo);
@@ -3098,7 +3134,7 @@ function init(){
   $('allBtn').setAttribute('aria-pressed',showAll);
   $('allBtn').addEventListener('click',e=>{showAll=!showAll;store.view=showAll?'run':'piece';e.currentTarget.setAttribute('aria-pressed',showAll);closePop();forceFit=true;update()});
   // jobs
-  $('jNew').addEventListener('click',()=>{pushUndo();closePop();const kept=!job.example&&!blankJob(job);if(kept)storeJob();delete store.prevJob;loadJob(newJob());$('jobDet').open=true;say(kept?'Your last job is saved in Open job. Started a new job.':'Started a new job.')});
+  $('jNew').addEventListener('click',()=>{pushUndo();closePop();const kept=!job.example&&!blankJob(job);if(kept)storeJob();delete store.prevJob;loadJob(newJob());$('jobDet').open=true;phTab('job');say(kept?'Your last job is saved in Open job. Started a new job.':'Started a new job.')});
   $('jSave').addEventListener('click',()=>{if(job.example){$('jsKeep').click();return}const i=store.jobs.findIndex(j=>j.job.id===job.id),e={saved:Date.now(),job:JSON.parse(JSON.stringify(job))};if(i>=0)store.jobs[i]=e;else store.jobs.unshift(e);save();$('jSave').textContent='Saved';setTimeout(()=>$('jSave').textContent='Save job',1500)});
   $('jOpen').addEventListener('click',()=>{jobsList();$('jobsDlg').showModal()});
   $('jsClose').addEventListener('click',closeJob);
