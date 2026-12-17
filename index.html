@@ -290,6 +290,7 @@ fieldset.tap button{margin-top:8px}
 .wot td:nth-child(n+3),.wot th:nth-child(n+3){text-align:center!important}.wob{display:inline-block;width:14px;height:14px;border:1.5px solid #000}
 @media print{body.lblp{margin:0}body.lblp #custQ{padding:0}}
 @page{margin:.5in .16in}
+.favc{position:relative;display:flex}.favc>button:first-child{flex:1}.favx{position:absolute;top:4px;right:4px;width:30px;height:30px;padding:0;border-radius:50%}
 
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -5084,12 +5085,28 @@ const BLURB={offset:'Moves the duct over or up around a beam',boot:'Floor or cei
 function openAdd(){
   $('addTabs').innerHTML=GROUPS.map((g,i)=>`<button data-g="${i}" aria-pressed="${i===addG}">${esc(GSHORT[g]||g)}</button>`).join('');
   $('addGrid').dataset.g=addG;
-  $('addGrid').innerHTML=GROUPS.map((g,i)=>`<section data-gi="${i}"><h3>${esc(g)}</h3><div class="tgrid">${TYPES.filter(k=>T[k].grp===g).map(k=>`<button data-add="${k}"><b>${esc(T[k].name)}</b><small>${esc(BLURB[k]||'')}</small></button>`).join('')}</div></section>`).join('');
+  $('addTabs').insertAdjacentHTML('beforeend',`<button data-g="${GROUPS.length}" aria-pressed="${addG===GROUPS.length}">★ Favorites</button>`);
+  $('addGrid').innerHTML=GROUPS.map((g,i)=>`<section data-gi="${i}"><h3>${esc(g)}</h3><div class="tgrid">${TYPES.filter(k=>T[k].grp===g).map(k=>`<button data-add="${k}"><b>${esc(T[k].name)}</b><small>${esc(BLURB[k]||'')}</small></button>`).join('')}</div></section>`).join('')+favSection();
   if(!$('addDlg').open)$('addDlg').showModal()}
 let addG=0;const GSHORT={'Duct':'Duct','Fittings and unions':'Fittings','Flat and bent':'Flat / bent','Racks, stands and hangers':'Racks & hangers'};
 // phone: one panel section at a time (Parts / Edit part / Job info) instead of one long scroll
 const phone=()=>matchMedia('(max-width:860px)').matches;
 function phTab(t){$('side').dataset.tab=t;document.querySelectorAll('.ptabs [data-pt]').forEach(b=>b.setAttribute('aria-selected',b.dataset.pt===t));if(t==='job')$('jobDet').open=true}
+// ---------- favorites: saved parts or whole setups, dropped into any job ----------
+if(!Array.isArray(store.favs))store.favs=[];
+function favSection(){const F=store.favs,c=cur();
+  return `<section data-gi="${GROUPS.length}"><h3>★ Favorites</h3><p class="hint">Your saved parts and setups. Tap one to add it after the part you have picked.</p><div class="tgrid">${F.map((f,i)=>`<div class="favc"><button data-fav="${i}"><b>${esc(f.name)}</b><small>${f.pieces.length===1?esc(T[f.pieces[0].type].name):f.pieces.length+' parts'}</small></button><button class="favx" data-favdel="${i}" aria-label="Delete favorite ${esc(f.name)}">✕</button></div>`).join('')||'<p class="hint">None yet.</p>'}</div>
+  <div class="btns"><button data-favsave="one"${c?'':' disabled'}>★ Save picked part${c?`: ${esc(pName(c,job.sel))}`:''}</button><button data-favsave="all">★ Save the whole job as a setup</button></div></section>`}
+function saveFav(kind){const ps=kind==='one'?[cur()]:job.pieces;if(!ps[0])return;const def=kind==='one'?pName(ps[0],job.sel):(job.name||'My setup');
+  const name=(prompt('Name this favorite',def)||'').trim();if(!name)return;
+  const keep=new Set(ps.map(p=>p.id)),cp=JSON.parse(JSON.stringify(ps)).map(p=>{if(p.at&&p.at.mate&&!keep.has(p.at.mate.h))delete p.at.mate;if(kind==='one')delete p.at;return p});
+  store.favs.unshift({id:uid(),name:name.slice(0,60),pieces:cp});save();openAdd();say(`Saved "${name}" to Favorites.`)}
+function addFav(i){const f=store.favs[i];if(!f)return;pushUndo();const map={};
+  const ps=JSON.parse(JSON.stringify(f.pieces)).map(p=>{const n=uid();map[p.id]=n;p.id=n;return p});
+  ps.forEach(p=>{if(p.at&&p.at.mate){if(map[p.at.mate.h])p.at.mate.h=map[p.at.mate.h];else delete p.at.mate}});
+  const clean=ps.map(cleanPiece).filter(Boolean);if(!clean.length)return;clean.forEach((p,k)=>p.id=ps[k].id);
+  job.pieces.splice(job.sel+1,0,...clean);$('addDlg').close();select(job.sel+1);forceFit=true;update();
+  say(clean.length>1?`Added ${f.name} (${clean.length} parts). Use Move / mate to put it in place.`:`Added ${f.name}.`)}
 function addPart(type){if(type==='plenum'){addPlenum();return}pushUndo();const p=newPiece(type,cur());job.pieces.splice(job.sel+1,0,p);$('addDlg').close();select(job.sel+1);
   if(three&&job.pieces.length>1)setMoveMode(true);else say(`Added ${T[type].name}.`)}
 function step(n){
@@ -5730,7 +5747,9 @@ function init(){
   $('addBtn').addEventListener('click',openAdd);$('addBtn2').addEventListener('click',openAdd);
   $('addTabs').addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(b){addG=+b.dataset.g;openAdd()}});
   document.querySelector('.ptabs').addEventListener('click',e=>{const b=e.target.closest('[data-pt]');if(b)phTab(b.dataset.pt)});
-  $('addGrid').addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(b)addPart(b.dataset.add)});
+  $('addGrid').addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(b){addPart(b.dataset.add);return}
+    const f=e.target.closest('[data-fav]'),d=e.target.closest('[data-favdel]'),sv=e.target.closest('[data-favsave]');
+    if(f)addFav(+f.dataset.fav);if(d&&confirm(`Delete the favorite "${store.favs[+d.dataset.favdel].name}"?`)){store.favs.splice(+d.dataset.favdel,1);save();openAdd()}if(sv)saveFav(sv.dataset.favsave)});
   $('addClose').addEventListener('click',()=>$('addDlg').close());
   $('rmBtn').addEventListener('click',removePart);$('undoBtn').addEventListener('click',undo);
   $('holeBtn').addEventListener('click',()=>{if(moveMode)setMoveMode(false);setHoleMode(!holeMode)});
