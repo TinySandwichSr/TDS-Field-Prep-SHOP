@@ -31,6 +31,7 @@
     <div><label for="pQty">Qty</label><input id="pQty" inputmode="numeric"></div></div>
     <div id="fields"></div>
     <div id="turnBox"><label for="pTurn">Turns</label><select id="pTurn"></select></div>
+    <div id="insBox"><label for="pIns">Insulation</label><select id="pIns"></select></div>
     <div id="profEd" hidden></div>
     <div id="cutBox" hidden><div id="cutList"></div><button id="cutAdd" class="pri" style="margin-top:8px">Add cutout</button></div>
     <div id="tapBox" hidden><label>Taps and holes</label><div id="tapList"></div><button id="tapAdd" style="margin-top:4px">Add tap</button></div>
@@ -112,6 +113,9 @@
   <h2>Quote helper</h2>
   <p class="hint">Material from the flat sizes and stock, labor by operation (cuts, bends, rolling, assembly), then markup and tax. Set your numbers under Shop settings.</p>
   <table class="qt" id="quote"><thead><tr><th>Gauge</th><th>Sheet area</th><th>Weight</th><th>Material</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
+  <h3>Buy-out items</h3><p class="hint">Things you buy rather than make: flex, registers, grilles, hanger strap, tape, mastic. Prices come from your price book in Shop settings.</p>
+  <div id="buyBox"></div>
+  <div class="btns"><select id="buyPick" style="flex:1 1 240px;width:auto"></select><button id="buySug">Suggest from this job</button></div>
   <div class="btns"><button id="cqBtn" class="pri">Customer quote (print or PDF)</button></div>
   <div id="custQ"></div>
   <details class="more"><summary>Shop settings</summary>
@@ -136,6 +140,10 @@
     <div><label for="s_tax">Sales tax % (material)</label><input id="s_tax" inputmode="decimal"></div></div>
     <label for="s_steel">Structural steel $ per lb</label><input id="s_steel" inputmode="decimal">
     <div id="rateBox"></div>
+  </fieldset>
+  <fieldset><legend>Price book (buy-out items and insulation)</legend>
+    <p class="hint">Starting prices are typical supply-house numbers. Put in yours.</p>
+    <div id="bookBox"></div><button id="bookAdd">+ Add an item</button>
   </fieldset>
   <fieldset><legend>Labor (minutes)</legend>
     <label for="s_hr">Shop rate $ per hour</label><input id="s_hr" inputmode="decimal">

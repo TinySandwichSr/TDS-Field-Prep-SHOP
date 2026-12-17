@@ -187,3 +187,4 @@ fieldset.tap button{margin-top:8px}
 @media print{body.lblp{margin:0}body.lblp #custQ{padding:0}}
 @page{margin:.5in .16in}/*#END*/
 .favc{position:relative;display:flex}.favc>button:first-child{flex:1}.favx{position:absolute;top:4px;right:4px;width:30px;height:30px;padding:0;border-radius:50%}
+/*#SHOP*/.buyt input{padding:6px;font-size:14px}.buyt td:nth-child(2) input,.buyt td:nth-child(3) input{max-width:6em}/*#END*/

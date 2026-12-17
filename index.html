@@ -291,6 +291,7 @@ fieldset.tap button{margin-top:8px}
 @media print{body.lblp{margin:0}body.lblp #custQ{padding:0}}
 @page{margin:.5in .16in}
 .favc{position:relative;display:flex}.favc>button:first-child{flex:1}.favx{position:absolute;top:4px;right:4px;width:30px;height:30px;padding:0;border-radius:50%}
+.buyt input{padding:6px;font-size:14px}.buyt td:nth-child(2) input,.buyt td:nth-child(3) input{max-width:6em}
 
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -330,6 +331,7 @@ fieldset.tap button{margin-top:8px}
     <div><label for="pQty">Qty</label><input id="pQty" inputmode="numeric"></div></div>
     <div id="fields"></div>
     <div id="turnBox"><label for="pTurn">Turns</label><select id="pTurn"></select></div>
+    <div id="insBox"><label for="pIns">Insulation</label><select id="pIns"></select></div>
     <div id="profEd" hidden></div>
     <div id="cutBox" hidden><div id="cutList"></div><button id="cutAdd" class="pri" style="margin-top:8px">Add cutout</button></div>
     <div id="tapBox" hidden><label>Taps and holes</label><div id="tapList"></div><button id="tapAdd" style="margin-top:4px">Add tap</button></div>
@@ -411,6 +413,9 @@ fieldset.tap button{margin-top:8px}
   <h2>Quote helper</h2>
   <p class="hint">Material from the flat sizes and stock, labor by operation (cuts, bends, rolling, assembly), then markup and tax. Set your numbers under Shop settings.</p>
   <table class="qt" id="quote"><thead><tr><th>Gauge</th><th>Sheet area</th><th>Weight</th><th>Material</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
+  <h3>Buy-out items</h3><p class="hint">Things you buy rather than make: flex, registers, grilles, hanger strap, tape, mastic. Prices come from your price book in Shop settings.</p>
+  <div id="buyBox"></div>
+  <div class="btns"><select id="buyPick" style="flex:1 1 240px;width:auto"></select><button id="buySug">Suggest from this job</button></div>
   <div class="btns"><button id="cqBtn" class="pri">Customer quote (print or PDF)</button></div>
   <div id="custQ"></div>
   <details class="more"><summary>Shop settings</summary>
@@ -435,6 +440,10 @@ fieldset.tap button{margin-top:8px}
     <div><label for="s_tax">Sales tax % (material)</label><input id="s_tax" inputmode="decimal"></div></div>
     <label for="s_steel">Structural steel $ per lb</label><input id="s_steel" inputmode="decimal">
     <div id="rateBox"></div>
+  </fieldset>
+  <fieldset><legend>Price book (buy-out items and insulation)</legend>
+    <p class="hint">Starting prices are typical supply-house numbers. Put in yours.</p>
+    <div id="bookBox"></div><button id="bookAdd">+ Add an item</button>
   </fieldset>
   <fieldset><legend>Labor (minutes)</legend>
     <label for="s_hr">Shop rate $ per hour</label><input id="s_hr" inputmode="decimal">
@@ -4429,6 +4438,12 @@ function cleanAir(a){const o=newAir();if(!a||typeof a!=='object')return o;
   return o}
 const airOn=()=>!!(job.air&&job.air.cfm>0);
 const AIR_RHO=0.075,AIR_EPS=0.0003; // standard air lb/cu ft; galvanized duct roughness, ft
+// insulation: wrap goes outside (no size change), liner goes inside and shrinks the clear airway by 2 × thickness
+const INS=[['','None'],['wrap6','Wrap R-6, 1 1/2 in, outside'],['wrap8','Wrap R-8, 2 in, outside'],['liner05','Liner 1/2 in, inside'],['liner1','Liner 1 in, inside']],INS_T={liner05:0.5,liner1:1};
+const insOk=p=>RUN_TYPES.includes(p.type)&&p.type!=='union'&&p.type!=='cap';
+const insOf=p=>p.ins&&insOk(p)&&INS.some(x=>x[0]===p.ins)?{k:p.ins,n:INS.find(x=>x[0]===p.ins)[1],t:INS_T[p.ins]||0}:null;
+const clearS=(s,p)=>{const I=p&&insOf(p);if(!I||!I.t)return s;return s.d?{d:Math.max(1,s.d-2*I.t)}:{w:Math.max(1,s.w-2*I.t),h:Math.max(1,s.h-2*I.t)}};
+function insArea(p,i){return flatsNow.filter(f=>f.pi===i).reduce((s,f)=>s+f.w*f.h*f.qty,0)/144/Math.max(1,p.qty)}
 const areaOf=s=>s.d?Math.PI*s.d*s.d/4/144:s.w*s.h/144; // sq ft
 const eqDia=s=>s.d||1.30*Math.pow(s.w*s.h,0.625)/Math.pow(s.w+s.h,0.25); // ASHRAE equivalent round for friction, in
 // friction loss, in. w.c. per 100 ft: Darcy-Weisbach with the Altshul-Tsal friction factor (ASHRAE Fundamentals)
@@ -4497,7 +4512,7 @@ function airCalc(){
   if(A.ca&&tons>0&&kind==='supply'&&A.cfm/tons<350)R.msgs.push(`California Title 24 (150.0(m)13) needs at least 350 CFM per ton on ducted cooling. ${Math.round(A.cfm)} CFM on ${A.tons} ton is ${Math.round(A.cfm/tons)} per ton.`);
   if(A.ca&&kind==='return'&&T24_RET[A.tons]){const [one,two,gr]=T24_RET[A.tons];R.msgs.push(`California Title 24 return sizing for ${A.tons} ton (Table 150.0-${one?'B or ':''}C): ${one?`one ${one} in return, or `:''}two returns ${two[0]} in and ${two[1]} in, with ${gr} sq in of filter grille. Use this if the system's airflow and fan watts are not tested.`)}
   R.terms.forEach(t=>{t.v=t.cfm>0?fpm(t.cfm,t.s):0;const lm=LIM[kind+'B'];t.lvl=t.v>lm.m?'bad':t.v>lm.t?'warn':'ok'});
-  order.forEach(n=>{if(n.p.type==='cap')return;const sh=[n.g.ports.in.shape,n.g.ports.out.shape],s=sh.reduce((a,b)=>areaOf(b)<areaOf(a)?b:a),cfm=n.cfm,lim=LIM[kind+(n.branch?'B':'T')];
+  order.forEach(n=>{if(n.p.type==='cap')return;const sh=[clearS(n.g.ports.in.shape,n.p),clearS(n.g.ports.out.shape,n.p)],s=sh.reduce((a,b)=>areaOf(b)<areaOf(a)?b:a),cfm=n.cfm,lim=LIM[kind+(n.branch?'B':'T')];
     const o={cfm,s,v:cfm>0?fpm(cfm,s):0,f:cfm>0?fric(cfm,s):0,loss:n.loss||0,branch:n.branch,lim,lvl:'ok',why:'',fix:null};
     const role=`${A.sys==='res'?'residential':'commercial'} ${kind} ${n.branch?'branch':'trunk'}`;
     if(cfm<=0){o.lvl='none';o.why='No air: every opening past here is closed off.'}
@@ -4526,7 +4541,7 @@ const C_BR=vr=>lin([0,.2,.4,.6,.8,1,1.2,1.4,1.6,1.8,2],[1,1.03,1.08,1.18,1.33,1.
 const C_MAIN=vr=>lin([0,.1,.2,.3,.4,.5,.6,.8,1],[.4,.32,.26,.2,.14,.1,.06,.02,0],vr);
 const pv=v=>Math.pow(v/4005,2);
 function pieceLoss(n,cfm){const p=n.p,q=n.q,o={f:0,c:0,len:0,what:''};if(cfm<=0)return o;
-  const si=n.g.ports.in.shape,so=n.g.ports.out.shape,small=areaOf(so)<areaOf(si)?so:si,big=small===so?si:so,v=fpm(cfm,small),re=8.56*eqDia(small)*v;
+  const si=clearS(n.g.ports.in.shape,n.p),so=clearS(n.g.ports.out.shape,n.p),small=areaOf(so)<areaOf(si)?so:si,big=small===so?si:so,v=fpm(cfm,small),re=8.56*eqDia(small)*v;
   const len=p.type==='elbow'?(q.R+q.W/2)*q.A*D2R:p.type==='relbow'?q.Rc*q.A*D2R:(q.L||0);
   o.len=len;o.f=fric(cfm,small)*len/12/100;
   if(p.type==='relbow'){const g=Math.max(3,Math.min(5,Math.round(q.n)));o.c=lin([.75,1,1.5,2],C_GORE[g],q.Rc/q.D)*K_TH(q.A)*K_RE(re)*pv(v);o.what=`${Math.round(q.n)}-gore elbow`}
@@ -4621,6 +4636,7 @@ function cleanPiece(x){
   if(d.ends&&ENDS[d.ends].some(e=>e[0]===x.ends))p.ends=x.ends;
   if(d.split&&d.split.some(s=>s[0]===+x.split))p.split=+x.split;
   if(d.turn&&TURNS.some(t=>t[0]===x.turn))p.turn=x.turn;
+  if(typeof x.ins==='string'&&INS.some(i=>i[0]===x.ins&&i[0]))p.ins=x.ins;
   if(d.taps&&Array.isArray(x.taps))p.taps=x.taps.slice(0,20).map(t=>{const n=newTap();for(const k of ['d','w','h','at','off','col'])if(t&&isFinite(+t[k]))n[k]=+t[k];
     if(t&&FACES_R.some(f=>f[0]===t.face))n.face=t.face;if(t&&+t.ang>=30&&+t.ang<90)n.ang=+t.ang;n.thru=t&&+t.thru?1:0;if(t&&['round','rect'].includes(t.shape))n.shape=t.shape;return n});
   if(d.cuts&&Array.isArray(x.cuts))p.cuts=x.cuts.slice(0,60).map(c=>{const n=newCut();for(const k of ['d','w','h','x','y'])if(c&&isFinite(+c[k]))n[k]=+c[k];
@@ -4635,7 +4651,7 @@ function cleanJob(x){
   const j=x&&(x.job||x);if(!j||!Array.isArray(j.pieces))throw 0;
   const o=newJob();for(const k of ['name','cust','site','tech','phone','need','notes'])o[k]=String(j[k]||'').slice(0,2000);
   o.gauge=GAUGES.includes(j.gauge)?j.gauge:'auto';
-  o.pieces=j.pieces.map(cleanPiece).filter(Boolean);if(!o.pieces.length)throw 0;o.air=cleanAir(j.air);o.sel=0;o.status=STATUS_K.includes(j.status)?j.status:'new';if(j.statusT)o.statusT=+j.statusT||0;o.photos=cleanPhotos(j.photos);if(j.fab&&typeof j.fab==='object'){o.fab={};const ids=new Set(o.pieces.map(p=>p.id));for(const [k,v] of Object.entries(j.fab))if(ids.has(k)&&v>=0&&v<=4)o.fab[k]=v|0}if(typeof j.example==='string'&&/^\w{1,20}$/.test(j.example))o.example=j.example;return o;
+  o.pieces=j.pieces.map(cleanPiece).filter(Boolean);if(!o.pieces.length)throw 0;o.air=cleanAir(j.air);o.sel=0;o.status=STATUS_K.includes(j.status)?j.status:'new';if(j.statusT)o.statusT=+j.statusT||0;o.photos=cleanPhotos(j.photos);if(Array.isArray(j.buy))o.buy=j.buy.slice(0,100).map(b=>({k:String(b.k||'').slice(0,20),n:String(b.n||'').slice(0,120),q:Math.max(0,+b.q||0),c:Math.max(0,+b.c||0)}));if(j.fab&&typeof j.fab==='object'){o.fab={};const ids=new Set(o.pieces.map(p=>p.id));for(const [k,v] of Object.entries(j.fab))if(ids.has(k)&&v>=0&&v<=4)o.fab[k]=v|0}if(typeof j.example==='string'&&/^\w{1,20}$/.test(j.example))o.example=j.example;return o;
 }
 
 // ---------- geometry for a piece ----------
@@ -5131,6 +5147,7 @@ function renderEditor(){
   $('endsBox').hidden=!d.ends;if(d.ends)$('pEnds').innerHTML=opts(ENDS[d.ends],p.ends);
   $('splitBox').hidden=!d.split;if(d.split)$('pSplit').innerHTML=opts(d.split,p.split);
   $('turnBox').hidden=!d.turn;if(d.turn)$('pTurn').innerHTML=opts(TURNS,p.turn);
+  $('insBox').hidden=!insOk(p);if(insOk(p))$('pIns').innerHTML=opts(INS,p.ins||'');
   $('fields').innerHTML=fieldRows(d.fields.filter(f=>!(f[3]&&f[3].adv)),p);
   const adv=d.fields.filter(f=>f[3]&&f[3].adv);$('advBox').hidden=!adv.length&&!d.split&&!d.ends;$('advFields').innerHTML=fieldRows(adv,p);
   $('profEd').hidden=p.type!=='custom';if(p.type==='custom')renderProf();
@@ -5279,6 +5296,7 @@ function pieceRows(p){
   if(!d.frame)r.push(['Gauge',pGauge(p)+(p.gauge||job.gauge!=='auto'?'':' (standard)')]);
   if(endName(p))r.push(['Ends',endName(p)]);if(splitName(p))r.push(['Made in',splitName(p)]);
   if(d.turn)r.push(['Turns',TURNS.find(t=>t[0]===p.turn)[1]]);
+  {const I=insOf(p);if(I){const g=T[p.type].geom(q),sh=g&&g.ports&&g.ports.out&&g.ports.out.shape;r.push(['Insulation',I.n+(I.t&&sh?`. Clear inside ${(c=>c.d?fr(c.d)+' rd':fr(c.w)+' × '+fr(c.h))(clearS(sh,p))}`:'')])}}
   (q.taps||[]).forEach((t,i)=>r.push([`Tap ${i+1}`,`${t.shape==='round'||isPipe(p.type)?fr(t.d)+' round'+(t.ang&&t.ang<90?` at ${Math.round(t.ang)}°`:''):fr(t.w)+' × '+fr(t.h)+' rect'} on ${FACES_R.find(f=>f[0]===t.face)[1].toLowerCase()}, center ${fr(t.at)} from inlet${t.off?`, ${fr(t.off)} off center`:''}, ${fr(t.col)} collar${t.thru?', cut through both walls':''}`]));
   if(p.note)r.push(['Notes',p.note]);return r;
 }
@@ -5416,8 +5434,15 @@ const PROF_D={pocket:0.8125,flange:0.25,gore:0.375,sd:0.5,tdc:1.375,crimp:0,bd:0
   hr:85,mCut:3,mBend:0.5,mRoll:3,mAsm:5,mFit:15,mMem:4,markup:25,tax:0,sW:48,sH:60,gap:0.25};
 const PLAIN_K=['sW','sH','scrap','labor','steel','hr','mCut','mBend','mRoll','mAsm','mFit','mMem','markup','tax'];
 const RATE_D={'26 ga galv':1.6,'24 ga galv':1.9,'22 ga galv':2.3,'20 ga galv':2.7,'18 ga galv':3.4,'16 ga galv':4.2,'Aluminum .040':3.5,'Aluminum .063':5.2,'Stainless 22 ga':7.5,'Other (see notes)':2};
+// price book: buy-out items and insulation, typical supply-house prices (set your own in Shop settings)
+const BOOK_D=[['flex6','Flex duct 6 in R-8, 25 ft box','box',55],['flex8','Flex duct 8 in R-8, 25 ft box','box',70],['flex10','Flex duct 10 in R-8, 25 ft box','box',90],
+  ['reg','Floor or ceiling register 4 × 10 / 4 × 12','each',8],['grille','Return grille 20 × 25','each',25],['diff','Ceiling diffuser 24 × 24','each',45],['filter','Filter 20 × 25 × 1','each',6],
+  ['strap','Hanger strap, 100 ft roll','roll',25],['rod','3/8 threaded rod, 10 ft','each',9],['tape','Foil tape, roll','roll',12],['mastic','Duct mastic, gallon','gal',20],['screws','#8 zip screws, box of 500','box',25],
+  ['wrap6','Duct wrap R-6 (1 1/2 in)','sq ft',0.75],['wrap8','Duct wrap R-8 (2 in)','sq ft',1],['liner05','Duct liner 1/2 in','sq ft',1],['liner1','Duct liner 1 in','sq ft',1.4]].map(([k,n,u,c])=>({k,n,u,c}));
 let prof=Object.assign({},PROF_D,store.prof||{});if(store.prof&&store.prof.pocket===1)prof.pocket=PROF_D.pocket; // old placeholder
 prof.rate=Object.assign({},RATE_D,(store.prof||{}).rate||{});
+prof.book=BOOK_D.map(d=>Object.assign({},d,(((store.prof||{}).book||[]).find(b=>b.k===d.k))||{})).concat(((store.prof||{}).book||[]).filter(b=>b&&b.k&&!BOOK_D.some(d=>d.k===b.k)));
+const bookGet=k=>prof.book.find(b=>b.k===k);
 // plasma settings per gauge (TDS table: OpenBuilds GRBL, torch height probe, 1.1 mm kerf). F mm/min, P pierce delay s, ph/ch mm.
 // Only 16 ga F2000 is confirmed on Mike's table (his Fusion posts); thinner gauges are starting points until he test cuts.
 const PL_D={'26 ga galv':{F:2500,P:0.8,ok:0},'24 ga galv':{F:2500,P:0.8,ok:0},'22 ga galv':{F:2400,P:1,ok:0},'20 ga galv':{F:2200,P:1.2,ok:0},'18 ga galv':{F:2100,P:1.5,ok:0},'16 ga galv':{F:2000,P:1.8,ok:1},
@@ -5644,7 +5669,7 @@ function renderCut(){
   // quote helper: material from flat sizes and stock, labor by operation, markup and tax
   const Q=quoteCalc();quoteNow=Q;
   $('quote').tBodies[0].innerHTML=Q.gauges.map(r=>`<tr><td>${esc(r.g)}</td><td>${r.sq.toFixed(1)} sq ft</td><td>${r.lb.toFixed(0)} lb</td><td>${money(r.c)}</td></tr>`).join('')
-    +(Q.steelLb>0?`<tr><td>Structural stock</td><td>${Q.steelFt.toFixed(1)} ft</td><td>${Q.steelLb.toFixed(0)} lb</td><td>${money(Q.steel)}</td></tr>`:'');
+    +(Q.steelLb>0?`<tr><td>Structural stock</td><td>${Q.steelFt.toFixed(1)} ft</td><td>${Q.steelLb.toFixed(0)} lb</td><td>${money(Q.steel)}</td></tr>`:'')+Q.ins.rows.map(r=>`<tr><td>${esc(r.n)}</td><td>${r.sq.toFixed(1)} sq ft</td><td></td><td>${money(r.c)}</td></tr>`).join('')+(Q.buy?`<tr><td>Buy-out items</td><td>${(job.buy||[]).length} line${(job.buy||[]).length===1?'':'s'}</td><td></td><td>${money(Q.buy)}</td></tr>`:'');buyUI();
   $('quote').tFoot.innerHTML=`<tr><td colspan="3">Material</td><td>${money(Q.mat)}</td></tr>
     <tr><td colspan="3">Labor, ${Q.hrs.toFixed(1)} hr at ${money(prof.hr)}/hr <small style="display:block;font-weight:400">${esc(Q.labTxt)}</small></td><td>${money(Q.lab)}</td></tr>
     <tr><td colspan="3">Markup ${prof.markup}%</td><td>${money(Q.mk)}</td></tr>${prof.tax?`<tr><td colspan="3">Sales tax ${prof.tax}% on material</td><td>${money(Q.tx)}</td></tr>`:''}
@@ -5652,6 +5677,22 @@ function renderCut(){
 }
 const money=v=>'$'+(v||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 let quoteNow=null,memNow=[];
+// insulation cost; filled in by the insulation feature (wrap outside, liner inside)
+function insCalc(){const by={};job.pieces.forEach((p,i)=>{const I=insOf(p);if(!I)return;const it=bookGet(I.k);if(!it)return;const sq=insArea(p,i)*Math.max(1,p.qty)*(1+prof.scrap/100);(by[I.k]=by[I.k]||{n:it.n,sq:0,c:0});by[I.k].sq+=sq;by[I.k].c+=sq*it.c});
+  const rows=Object.values(by);return {rows,c:rows.reduce((s,r)=>s+r.c,0)}}
+function buyUI(){const B=job.buy||[];
+  $('buyBox').innerHTML=B.length?`<table class="stack buyt"><thead><tr><th>Item</th><th>Qty</th><th>Each</th><th>Total</th><th></th></tr></thead><tbody>${B.map((b,i)=>`<tr><td><input data-bi="${i}" data-bf="n" value="${esc(b.n)}" aria-label="Item"></td><td><input data-bi="${i}" data-bf="q" inputmode="decimal" value="${b.q}" aria-label="Qty"></td><td><input data-bi="${i}" data-bf="c" inputmode="decimal" value="${b.c}" aria-label="Each"></td><td>${money(b.q*b.c)}</td><td><button data-bdel="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}</tbody></table>`:'<p class="hint">No buy-out items yet.</p>';
+  $('buyPick').innerHTML='<option value="">+ Add from price book…</option>'+prof.book.map(b=>`<option value="${esc(b.k)}">${esc(b.n)} (${money(b.c)}/${esc(b.u)})</option>`).join('')+'<option value="_">Something else (type it in)</option>'}
+function buyAdd(k,q=1){job.buy=job.buy||[];const it=bookGet(k);if(it){const ex=job.buy.find(b=>b.k===k);if(ex)ex.q=+ex.q+q;else job.buy.push({k,n:it.n,q,c:it.c})}else job.buy.push({k:'',n:'',q,c:0});save()}
+function buySuggest(){const P=job.pieces,cnt=t=>P.filter(p=>p.type===t).reduce((s,p)=>s+p.qty,0);let n=0;const add=(k,q)=>{if(q>0){buyAdd(k,q);n++}};
+  add('reg',cnt('boot'));
+  const flex={};P.filter(p=>p.type==='union'&&/flex/.test(p.style||'')).forEach(p=>{const d=p.D||6,k=d<=6?'flex6':d<=8?'flex8':'flex10';flex[k]=(flex[k]||0)+p.qty*Math.max(5,(p.L||60)/12)});
+  for(const [k,ft] of Object.entries(flex))add(k,Math.ceil(ft/25));
+  add('strap',P.some(p=>p.type==='hanger'&&p.style==='strap')?1:0);
+  const trap=P.filter(p=>p.type==='hanger'&&p.style==='trap').reduce((s,p)=>s+p.qty,0);add('rod',Math.ceil(trap*2*((P.find(p=>p.style==='trap')||{}).drop||30)/120));
+  const runs=P.filter(p=>RUN_TYPES.includes(p.type)).length;add('tape',Math.ceil(runs/10));add('mastic',Math.ceil(runs/15));add('screws',runs?1:0);
+  if(!n)say('Nothing to suggest for this job.');else say(`Added ${n} suggested line${n>1?'s':''}. Check the counts.`);renderCut()}
+function bookUI(){$('bookBox').innerHTML=prof.book.map((b,i)=>`<div class="row3"><div><label>Item</label><input data-pbi="${i}" data-pbf="n" value="${esc(b.n)}"></div><div><label>Unit</label><input data-pbi="${i}" data-pbf="u" value="${esc(b.u)}"></div><div><label>$ each</label><input data-pbi="${i}" data-pbf="c" inputmode="decimal" value="${b.c}"></div></div>`).join('')}
 const ASM_STRAIGHT=['rect','pipe','union','cap','damper'],ASM_NONE=['plate','custom','door'];
 // minutes for one piece: cut each flat part, bend, roll, then assemble (or cut and weld stock)
 function pieceMinutes(p,pi){const fl=flatsNow.filter(f=>f.pi===pi),ms=memNow.filter(m=>m.pi===pi),n=Math.max(1,p.qty);let m=0;
@@ -5663,13 +5704,15 @@ function quoteCalc(){const sc=1+prof.scrap/100,by={},per=job.pieces.map(()=>({ma
   let steelLb=0,steelFt=0;memNow.forEach(m=>{const lb=m.n*m.len/12*STOCK[m.s].lb*sc;steelLb+=lb;steelFt+=m.n*m.len/12;if(per[m.pi])per[m.pi].mat+=lb*prof.steel});
   const steel=steelLb*prof.steel,gauges=Object.entries(by).map(([g,v])=>Object.assign({g},v));
   job.pieces.forEach((p,i)=>{per[i].min=pieceMinutes(p,i)*Math.max(1,p.qty)});
-  const mat=gauges.reduce((s,g)=>s+g.c,0)+steel,min=per.reduce((s,x)=>s+x.min,0),hrs=min/60,lab=hrs*prof.hr,mk=(mat+lab)*prof.markup/100,tx=mat*(1+prof.markup/100)*prof.tax/100;
+  const buy=(job.buy||[]).reduce((s,b)=>s+(+b.q||0)*(+b.c||0),0),ins=insCalc(),mat=gauges.reduce((s,g)=>s+g.c,0)+steel+buy+ins.c,min=per.reduce((s,x)=>s+x.min,0),hrs=min/60,lab=hrs*prof.hr,mk=(mat+lab)*prof.markup/100,tx=mat*(1+prof.markup/100)*prof.tax/100;
   const nf=flatsNow.reduce((s,f)=>s+f.qty,0),nb=flatsNow.reduce((s,f)=>s+f.qty*(f.bends||[]).length,0);
-  return {gauges,steel,steelLb,steelFt,mat,hrs,lab,mk,tx,total:mat+lab+mk+tx,per,labTxt:`${nf} flat parts cut, ${nb} bends, ${job.pieces.reduce((s,p)=>s+p.qty,0)} pieces assembled`}}
+  return {gauges,steel,steelLb,steelFt,buy,ins,mat,hrs,lab,mk,tx,total:mat+lab+mk+tx,per,labTxt:`${nf} flat parts cut, ${nb} bends, ${job.pieces.reduce((s,p)=>s+p.qty,0)} pieces assembled`}}
 // customer quote: one priced line per piece, ready to print or save as PDF
 function custQuote(){const Q=quoteNow||quoteCalc(),k=1+prof.markup/100,d=new Date();bumpStatus('quoted');
   const rows=job.pieces.map((p,i)=>{const line=(Q.per[i].mat+Q.per[i].min/60*prof.hr)*k,n=Math.max(1,p.qty),dm=T[p.type].dims(readPiece(p).q).slice(0,3).map(r=>r[0]+' '+r[1]).join(' · ');
-    return `<tr><td>${i+1}</td><td><b>${esc(pName(p,i))}</b><small>${esc(dm)}</small></td><td>${n}</td><td>${money(line/n)}</td><td>${money(line)}</td></tr>`}).join('');
+    return `<tr><td>${i+1}</td><td><b>${esc(pName(p,i))}</b><small>${esc(dm)}</small></td><td>${n}</td><td>${money(line/n)}</td><td>${money(line)}</td></tr>`}).join('')
+    +Q.ins.rows.map(r=>`<tr><td></td><td><b>${esc(r.n)}</b><small>${r.sq.toFixed(0)} sq ft</small></td><td>1</td><td>${money(r.c*k)}</td><td>${money(r.c*k)}</td></tr>`).join('')
+    +(job.buy||[]).filter(b=>b.q>0).map(b=>`<tr><td></td><td><b>${esc(b.n)}</b></td><td>${b.q}</td><td>${money(b.c*k)}</td><td>${money(b.q*b.c*k)}</td></tr>`).join('');
   const sub=(Q.mat+Q.lab)*k;
   $('custQ').innerHTML=`<div class="cqhead"><img src="${document.querySelector('header img').src}" alt="TDS Fabrication"><div><h2>Quote</h2><p>No. ${esc(job.id.toUpperCase())} · ${d.toLocaleDateString()}</p></div></div>
     <table class="cqinfo"><tr><td>Customer</td><td>${esc(job.cust||'')}</td><td>Job</td><td>${esc(job.name||'')}</td></tr><tr><td>Site</td><td>${esc(job.site||'')}</td><td>Needed by</td><td>${esc(job.need||'')}</td></tr></table>
@@ -5704,7 +5747,7 @@ function printWO(){const F=job.fab||{},d=new Date(),box='<span class="wob"></spa
   ${nestNow.length?`<h3>Sheets to cut</h3><table class="cqt wot"><thead><tr><th>Sheet</th><th>Gauge</th><th>Parts</th><th>Cut</th></tr></thead><tbody>${nestNow.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.gauge)}</td><td>${s.parts.length}</td><td>${box}</td></tr>`).join('')}</tbody></table>`:''}
   <p style="margin-top:18px">Checked by ____________________ &nbsp; Date __________</p><p class="hint">${esc(COPY)}</p>`;
   printOnly()}
-function fillProf(){
+function fillProf(){bookUI();
   for(const k of Object.keys(PROF_D)){const el=$('s_'+k);if(el)el.value=PLAIN_K.includes(k)?prof[k]:fr(prof[k])}
   $('rateBox').innerHTML='<div class="row">'+GAUGES.map((g,i)=>`<div><label for="r_${i}">${esc(g)} $/sq ft</label><input id="r_${i}" data-g="${esc(g)}" inputmode="decimal" value="${prof.rate[g]}"></div>`).join('')+'</div>';
 }
@@ -5714,9 +5757,15 @@ function initShop(){
     if(t.id&&t.id.startsWith('s_')){const v=parse(t.value);if(isFinite(v)&&v>=0)prof[t.id.slice(2)]=v}
     else if(t.dataset.g){const v=parse(t.value);if(isFinite(v)&&v>=0)prof.rate[t.dataset.g]=v}else return;
     store.prof=prof;save();renderCut()});
-  $('sReset').addEventListener('click',()=>{prof=Object.assign({},PROF_D,{rate:Object.assign({},RATE_D),pl:JSON.parse(JSON.stringify(PL_D))});store.prof=prof;save();fillProf();renderCut()});
+  $('sReset').addEventListener('click',()=>{prof=Object.assign({},PROF_D,{rate:Object.assign({},RATE_D),pl:JSON.parse(JSON.stringify(PL_D)),book:JSON.parse(JSON.stringify(BOOK_D))});store.prof=prof;save();fillProf();renderCut()});
   $('cqBtn').addEventListener('click',custQuote);
-  $('lblBtn').addEventListener('click',printLabels);$('woBtn').addEventListener('click',printWO);
+  $('lblBtn').addEventListener('click',printLabels);
+  $('buyPick').addEventListener('change',()=>{const k=$('buyPick').value;if(!k)return;if(job.example){say('Examples are look only. Tap Keep as my job first.');buyUI();return}buyAdd(k==='_'?'':k);renderCut();if(k==='_'){const el=document.querySelector(`[data-bi="${job.buy.length-1}"][data-bf="n"]`);if(el)el.focus()}});
+  $('buySug').addEventListener('click',()=>{if(job.example){say('Examples are look only. Tap Keep as my job first.');return}buySuggest()});
+  $('buyBox').addEventListener('change',e=>{const t=e.target.closest('[data-bi]');if(!t)return;const b=job.buy[+t.dataset.bi],f=t.dataset.bf;if(f==='n')b.n=t.value.slice(0,120);else{const v=parse(t.value);if(isFinite(v)&&v>=0)b[f]=v}save();renderCut()});
+  $('buyBox').addEventListener('click',e=>{const d=e.target.closest('[data-bdel]');if(d){job.buy.splice(+d.dataset.bdel,1);save();renderCut()}});
+  $('bookBox').addEventListener('change',e=>{const t=e.target.closest('[data-pbi]');if(!t)return;const b=prof.book[+t.dataset.pbi],f=t.dataset.pbf;if(f==='c'){const v=parse(t.value);if(isFinite(v)&&v>=0)b.c=v}else b[f]=t.value.slice(0,120);store.prof=prof;save();renderCut()});
+  $('bookAdd').addEventListener('click',()=>{prof.book.push({k:'u'+uid(),n:'New item',u:'each',c:0});store.prof=prof;save();bookUI()});$('woBtn').addEventListener('click',printWO);
   $('fabBox').addEventListener('click',e=>{const b=e.target.closest('[data-fab]');if(b)setFab(+b.dataset.fab,+b.dataset.st)});
   $('nestBox').addEventListener('click',async e=>{const b=e.target.closest('[data-sheet]');if(!b)return;const i=+b.dataset.sheet,sh=nestNow[i];$('nestMsg').textContent=await saveFile(sheetName(sh,i),dxf(sheetFlat(sh),$('bendLayer').checked),'application/dxf')});
   $('nestBox').addEventListener('click',e=>{const b=e.target.closest('[data-gc]');if(b)openGc(+b.dataset.gc)});
@@ -5785,6 +5834,7 @@ function init(){
   $('pGauge').addEventListener('change',()=>{cur().gauge=$('pGauge').value;save()});
   $('pEnds').addEventListener('change',()=>{cur().ends=$('pEnds').value;save()});
   $('pSplit').addEventListener('change',()=>{cur().split=+$('pSplit').value;update()});
+  $('pIns').addEventListener('change',()=>{pushUndo();const v=$('pIns').value;if(v)cur().ins=v;else delete cur().ins;update()});
   $('pTurn').addEventListener('change',()=>{const p=cur(),v=$('pTurn').value,vert=t=>t==='90'||t==='270';
     // a rect elbow turning up or down puts the duct height in the turn, so swap W and H to keep the duct size
     if(p.type==='elbow'&&vert(v)!==vert(p.turn)){[p.W,p.H]=[p.H,p.W];renderEditor()}p.turn=v;update()});
