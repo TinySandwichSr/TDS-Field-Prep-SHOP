@@ -2,13 +2,13 @@
 <nav><a href="#build" id="tBuild" aria-current="page">Build</a><a href="#print" id="tPrint">Print</a><!--#SHOP--><a href="#cut-files" id="tCut">Cut files</a><!--#END--><a href="#how-to" id="tHow">How to</a></nav></header>
 
 <main id="pBuild">
-<div class="jobstrip" id="jobStrip"><div class="jsname"><small id="jsLbl">Job</small><span id="jsName"></span></div>
+<div class="jobstrip" id="jobStrip"><div class="jsname"><small><span id="jsLbl">Job</span> <span id="jsSt"></span></small><span id="jsName"></span></div>
 <div class="jsb"><button id="jOpen" class="jso">Open job</button><button id="jNew">+ New job</button><button id="jSave">Save job</button><button id="jsKeep" hidden>Keep as my job</button><button id="jsClose" class="jsc">✕ Close job</button></div></div>
 <ol class="steps" aria-label="How it works"><li><button data-step="1"><b>1</b> Pick<span> a part</span></button></li><li><button data-step="2"><b>2</b> Snap<span> it on</span></button></li><li><button data-step="3"><b>3</b> Check<span> sizes</span></button></li><li><button data-step="4" class="go"><b>4</b> <span>Send for quote</span><em>Quote</em></button></li></ol>
 <aside id="side" data-tab="parts">
-  <div class="ptabs" role="tablist" aria-label="Panel"><button data-pt="parts" role="tab">Parts</button><button data-pt="edit" role="tab">Edit part</button><button data-pt="job" role="tab">Job info</button></div>
+  <div class="ptabs" role="tablist" aria-label="Panel"><button data-pt="parts" role="tab">Parts</button><button data-pt="edit" role="tab">Edit part</button><button data-pt="job" role="tab">Job info<span id="ptJobN"></span></button></div>
   <details class="info" id="jobDet" data-sec="job"><summary>Job details: <span id="jobTitle" style="margin-left:6px"></span></summary>
-    <label for="jName">Job name</label><input id="jName" placeholder="Smith Dental RTU 2">
+    <div class="row"><div style="flex:2"><label for="jName">Job name</label><input id="jName" placeholder="Smith Dental RTU 2"></div><div><label for="jStatus">Status</label><select id="jStatus"></select></div></div>
     <div class="row"><div><label for="jCust">Customer</label><input id="jCust"></div>
     <div><label for="jSite">Site / address</label><input id="jSite"></div></div>
     <div class="row"><div><label for="jTech">Tech</label><input id="jTech" autocomplete="name"></div>
@@ -16,6 +16,10 @@
     <div class="row"><div><label for="jGauge">Default gauge</label><select id="jGauge"></select></div>
     <div><label for="jNeed">Needed by</label><input id="jNeed" type="date"></div></div>
     <label for="jNotes">Job notes</label><textarea id="jNotes" class="note" placeholder="Access, insulation, liner, anything the shop should know"></textarea>
+    <label>Site photos <span id="phCount" class="hint" style="font-weight:400"></span></label>
+    <button id="phAdd" class="phadd">📷 Add site photos</button><input type="file" id="phInput" accept="image/*" multiple hidden>
+    <p class="hint" style="margin-top:4px">Take or pick pictures of the unit, the space and the old duct. They go on the print and the quote email.</p>
+    <div id="phGrid" class="phgrid"></div>
   </details>
 
   <div data-sec="parts"><label>Pieces <span class="hint" style="font-weight:400">(duct joins in this order)</span></label>
@@ -211,7 +215,8 @@
 <div class="btns"><button id="addClose">Close</button></div></dialog>
 
 <dialog id="jobsDlg"><h2 style="margin-top:4px">Open a job</h2>
-<h3 style="margin:10px 0 4px">Your saved jobs</h3><p class="hint">Saved on this device. Tap one to open it.</p>
+<h3 style="margin:10px 0 4px">Your saved jobs</h3><p class="hint">Saved on this device. Tap one to open it. Change its status in the box under it.</p>
+<div class="gtabs" id="jobsF"><button data-jf="all">All</button><button data-jf="open">Not done</button><button data-jf="done">Done</button></div>
 <ul class="plist" id="jobsList"></ul>
 <h3 style="margin:14px 0 4px">Examples</h3><p class="hint">Opens a finished job to look over. Your own job is kept: tap Close example to go back to it.</p>
 <div class="btns" id="exBtns"><button data-ex="commercial">Commercial: office RTU supply</button><button data-ex="residential">Residential: basement furnace</button></div>
@@ -220,6 +225,7 @@
 <!--#SHOP--><dialog id="flatDlg" class="flatdlg"><h2 style="margin-top:4px" id="flatT"></h2><p class="hint" id="flatInfo"></p>
 <div id="flatBox"></div><p class="hint"><span style="color:#b91c1c;font-weight:700">Red</span> = cut line (includes seam and end allowances) · <span style="color:#2563eb;font-weight:700">Blue dashes</span> = bend</p>
 <div class="btns"><button id="flatPrev">‹ Previous</button><button id="flatNext">Next ›</button><button id="flatSave" class="pri">Save DXF</button><button id="flatClose">Close</button></div><p class="hint" id="flatMsg"></p></dialog><!--#END-->
+<dialog id="phDlg" class="phdlg"><img id="phBig" alt="Site photo"><p id="phCap" class="hint"></p><div class="btns"><button id="phDlgClose">Close</button></div></dialog>
 <dialog id="airDlg" class="airdlg"><h2 style="margin-top:4px">Airflow</h2>
 <p class="hint">Enter what is on the unit's nameplate or spec sheet. The app sends that air down the run, splits it at every open end and tap by size, and checks each duct's speed.</p>
 <div id="airForm"></div>
