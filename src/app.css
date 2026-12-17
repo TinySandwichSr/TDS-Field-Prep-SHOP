@@ -150,3 +150,13 @@ fieldset.tap button{margin-top:8px}
   #view .vbar{gap:3px}#view .vbar button{padding:6px 7px;font-size:13px;min-height:0}
   .gtabs button{padding:6px 10px;font-size:13px}
 }
+/*#SHOP*/
+#custQ{display:none}
+@media print{body.cq header,body.cq main,body.cq footer,body.cq section.out:not(#pCut),body.cq #pCut>*:not(#custQ){display:none!important}
+  body.cq #pCut{display:block!important}body.cq #custQ{display:block!important}}
+.cqhead{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #ff6b1a;padding-bottom:8px;margin-bottom:10px}
+.cqhead img{height:56px;background:#000;padding:6px;border-radius:6px}.cqhead h2{margin:0;text-align:right}.cqhead p{margin:0;text-align:right}
+.cqinfo,.cqt{width:100%;border-collapse:collapse;margin:8px 0}.cqinfo td{padding:3px 6px}.cqinfo td:nth-child(odd){font-weight:700;width:14%}
+.cqt th,.cqt td{border-bottom:1px solid #ccc;padding:5px 6px;text-align:left}.cqt td:nth-child(n+3),.cqt th:nth-child(n+3){text-align:right}.cqt small{display:block;color:#555}
+.cqt tfoot th,.cqt tfoot td{text-align:right}
+/*#END*/

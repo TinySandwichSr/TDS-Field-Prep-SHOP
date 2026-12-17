@@ -1462,7 +1462,9 @@ function stl(){if(!three)return '';const was=showAll;showAll=true;build();three.
 
 // ---------- flat patterns (SHOP only) ----------
 // industry-standard defaults: Pittsburgh pocket = 2 x lock + 3/16 for a 5/16 lock (24 ga and lighter), flange just under the lock width
-const PROF_D={pocket:0.8125,flange:0.25,gore:0.375,sd:0.5,tdc:1.375,crimp:0,bd:0.0625,scrap:15,labor:25,steel:1.25};
+const PROF_D={pocket:0.8125,flange:0.25,gore:0.375,sd:0.5,tdc:1.375,crimp:0,bd:0.0625,scrap:15,labor:25,steel:1.25,
+  hr:85,mCut:3,mBend:0.5,mRoll:3,mAsm:5,mFit:15,mMem:4,markup:25,tax:0};
+const PLAIN_K=['scrap','labor','steel','hr','mCut','mBend','mRoll','mAsm','mFit','mMem','markup','tax'];
 const RATE_D={'26 ga galv':1.6,'24 ga galv':1.9,'22 ga galv':2.3,'20 ga galv':2.7,'18 ga galv':3.4,'16 ga galv':4.2,'Aluminum .040':3.5,'Aluminum .063':5.2,'Stainless 22 ga':7.5,'Other (see notes)':2};
 let prof=Object.assign({},PROF_D,store.prof||{});if(store.prof&&store.prof.pocket===1)prof.pocket=PROF_D.pocket; // old placeholder
 prof.rate=Object.assign({},RATE_D,(store.prof||{}).rate||{});
@@ -1580,7 +1582,7 @@ function viewFlat(i){const f=flatsNow[i];if(!f)return;$('flatT').textContent=`P$
   $('flatBox').innerHTML=flatSvg(f,true);$('flatDlg').dataset.i=i;$('flatPrev').disabled=i<=0;$('flatNext').disabled=i>=flatsNow.length-1;if(!$('flatDlg').open)$('flatDlg').showModal()}
 const flatName=f=>{const same=flatsNow.filter(o=>o.pi===f.pi&&o.part===f.part),k=same.length>1?String.fromCharCode(65+same.indexOf(f)):'';return `${fileBase()}_P${f.pi+1}_${f.part.replace(/[^A-Za-z0-9]+/g,'-')}${k}_x${f.qty}.dxf`};
 function renderCut(){
-  const all=job.pieces.map((p,i)=>pieceFlats(p,i));flatsNow=all.flatMap(a=>a.flats);const mem=all.flatMap(a=>a.members),warn=all.flatMap(a=>a.warn);
+  const all=job.pieces.map((p,i)=>pieceFlats(p,i));flatsNow=all.flatMap(a=>a.flats);const mem=memNow=all.flatMap(a=>a.members),warn=all.flatMap(a=>a.warn);
   const sheets=flatsNow.reduce((s,f)=>s+f.qty,0);
   $('cutSum').innerHTML=[['Job',job.name||'untitled'],['Tech',job.tech||'–'],['Pieces',job.pieces.reduce((s,p)=>s+p.qty,0)],['Flat parts to cut',sheets],['Stock cuts',mem.reduce((s,m)=>s+m.n,0)]].map(([a,b])=>`<div>${a}<b>${esc(b)}</b></div>`).join('');
   $('cutWarn').innerHTML=warn.map(x=>`<p class="warn">${esc(x)}</p>`).join('');
@@ -1590,16 +1592,45 @@ function renderCut(){
   $('cut').tBodies[0].innerHTML=flatsNow.map(f=>`<tr><td><b>P${f.pi+1}</b> ${esc(f.piece)}<small>${esc(f.part)}</small></td><td>${f.qty}</td><td>${esc(f.gauge)}</td><td>${fr(f.w)} × ${fr(f.h)}</td><td>${esc(f.btxt)}</td></tr>`).join('');
   $('memBox').hidden=!mem.length;
   $('mem').tBodies[0].innerHTML=mem.map(m=>`<tr><td><b>P${m.pi+1}</b> ${esc(m.piece)}<small>${esc(m.name)}</small></td><td>${esc(STOCK[m.s].n)}</td><td>${fr(m.len)}</td><td>${esc(m.cut)}</td><td>${m.n}</td></tr>`).join('');
-  // quote helper
-  const by={};flatsNow.forEach(f=>{if(!LBS[f.gauge])return;const g=by[f.gauge]||(by[f.gauge]={a:0});g.a+=f.w*f.h*f.qty/144});
-  let tot=0;const rows=Object.entries(by).map(([g,{a}])=>{const af=a*(1+prof.scrap/100),c=af*(prof.rate[g]||0);tot+=c;return `<tr><td>${esc(g)}</td><td>${af.toFixed(1)} sq ft</td><td>${(af*(LBS[g]||1)).toFixed(0)} lb</td><td>$${c.toFixed(2)}</td></tr>`});
-  const lbs=mem.reduce((s,m)=>s+m.n*m.len/12*STOCK[m.s].lb,0)*(1+prof.scrap/100);if(lbs>0){const c=lbs*prof.steel;tot+=c;rows.push(`<tr><td>Structural stock</td><td>${(mem.reduce((s,m)=>s+m.n*m.len,0)/12).toFixed(1)} ft</td><td>${lbs.toFixed(0)} lb</td><td>$${c.toFixed(2)}</td></tr>`)}
-  const pcs=job.pieces.reduce((s,p)=>s+p.qty,0),lab=pcs*prof.labor;
-  $('quote').tBodies[0].innerHTML=rows.join('');
-  $('quote').tFoot.innerHTML=`<tr><td colspan="3">Labor, ${pcs} pieces at $${prof.labor}</td><td>$${lab.toFixed(2)}</td></tr><tr><th colspan="3">Total before markup</th><th>$${(tot+lab).toFixed(2)}</th></tr>`;
+  // quote helper: material from flat sizes and stock, labor by operation, markup and tax
+  const Q=quoteCalc();quoteNow=Q;
+  $('quote').tBodies[0].innerHTML=Q.gauges.map(r=>`<tr><td>${esc(r.g)}</td><td>${r.sq.toFixed(1)} sq ft</td><td>${r.lb.toFixed(0)} lb</td><td>${money(r.c)}</td></tr>`).join('')
+    +(Q.steelLb>0?`<tr><td>Structural stock</td><td>${Q.steelFt.toFixed(1)} ft</td><td>${Q.steelLb.toFixed(0)} lb</td><td>${money(Q.steel)}</td></tr>`:'');
+  $('quote').tFoot.innerHTML=`<tr><td colspan="3">Material</td><td>${money(Q.mat)}</td></tr>
+    <tr><td colspan="3">Labor, ${Q.hrs.toFixed(1)} hr at ${money(prof.hr)}/hr <small style="display:block;font-weight:400">${esc(Q.labTxt)}</small></td><td>${money(Q.lab)}</td></tr>
+    <tr><td colspan="3">Markup ${prof.markup}%</td><td>${money(Q.mk)}</td></tr>${prof.tax?`<tr><td colspan="3">Sales tax ${prof.tax}% on material</td><td>${money(Q.tx)}</td></tr>`:''}
+    <tr><th colspan="3">Quote total</th><th>${money(Q.total)}</th></tr>`;
 }
+const money=v=>'$'+(v||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+let quoteNow=null,memNow=[];
+const ASM_STRAIGHT=['rect','pipe','union','cap','damper'],ASM_NONE=['plate','custom','door'];
+// minutes for one piece: cut each flat part, bend, roll, then assemble (or cut and weld stock)
+function pieceMinutes(p,pi){const fl=flatsNow.filter(f=>f.pi===pi),ms=memNow.filter(m=>m.pi===pi),n=Math.max(1,p.qty);let m=0;
+  fl.forEach(f=>{const k=f.qty/n;m+=k*(prof.mCut+(f.bends||[]).length*prof.mBend+(/roll/i.test(f.btxt||'')?prof.mRoll:0))});
+  ms.forEach(x=>{m+=x.n/n*prof.mMem});
+  if(!ASM_NONE.includes(p.type)&&!T[p.type].frame)m+=ASM_STRAIGHT.includes(p.type)?prof.mAsm:prof.mFit;return m}
+function quoteCalc(){const sc=1+prof.scrap/100,by={},per=job.pieces.map(()=>({mat:0,min:0}));
+  flatsNow.forEach(f=>{const a=f.w*f.h*f.qty/144*sc,c=a*(prof.rate[f.gauge]||0);if(LBS[f.gauge]){const g=by[f.gauge]||(by[f.gauge]={sq:0,lb:0,c:0});g.sq+=a;g.lb+=a*(LBS[f.gauge]||1);g.c+=c}if(per[f.pi])per[f.pi].mat+=c});
+  let steelLb=0,steelFt=0;memNow.forEach(m=>{const lb=m.n*m.len/12*STOCK[m.s].lb*sc;steelLb+=lb;steelFt+=m.n*m.len/12;if(per[m.pi])per[m.pi].mat+=lb*prof.steel});
+  const steel=steelLb*prof.steel,gauges=Object.entries(by).map(([g,v])=>Object.assign({g},v));
+  job.pieces.forEach((p,i)=>{per[i].min=pieceMinutes(p,i)*Math.max(1,p.qty)});
+  const mat=gauges.reduce((s,g)=>s+g.c,0)+steel,min=per.reduce((s,x)=>s+x.min,0),hrs=min/60,lab=hrs*prof.hr,mk=(mat+lab)*prof.markup/100,tx=mat*(1+prof.markup/100)*prof.tax/100;
+  const nf=flatsNow.reduce((s,f)=>s+f.qty,0),nb=flatsNow.reduce((s,f)=>s+f.qty*(f.bends||[]).length,0);
+  return {gauges,steel,steelLb,steelFt,mat,hrs,lab,mk,tx,total:mat+lab+mk+tx,per,labTxt:`${nf} flat parts cut, ${nb} bends, ${job.pieces.reduce((s,p)=>s+p.qty,0)} pieces assembled`}}
+// customer quote: one priced line per piece, ready to print or save as PDF
+function custQuote(){const Q=quoteNow||quoteCalc(),k=1+prof.markup/100,d=new Date();
+  const rows=job.pieces.map((p,i)=>{const line=(Q.per[i].mat+Q.per[i].min/60*prof.hr)*k,n=Math.max(1,p.qty),dm=T[p.type].dims(readPiece(p).q).slice(0,3).map(r=>r[0]+' '+r[1]).join(' · ');
+    return `<tr><td>${i+1}</td><td><b>${esc(pName(p,i))}</b><small>${esc(dm)}</small></td><td>${n}</td><td>${money(line/n)}</td><td>${money(line)}</td></tr>`}).join('');
+  const sub=(Q.mat+Q.lab)*k;
+  $('custQ').innerHTML=`<div class="cqhead"><img src="${document.querySelector('header img').src}" alt="TDS Fabrication"><div><h2>Quote</h2><p>No. ${esc(job.id.toUpperCase())} · ${d.toLocaleDateString()}</p></div></div>
+    <table class="cqinfo"><tr><td>Customer</td><td>${esc(job.cust||'')}</td><td>Job</td><td>${esc(job.name||'')}</td></tr><tr><td>Site</td><td>${esc(job.site||'')}</td><td>Needed by</td><td>${esc(job.need||'')}</td></tr></table>
+    <table class="cqt"><thead><tr><th>#</th><th>Item</th><th>Qty</th><th>Each</th><th>Total</th></tr></thead><tbody>${rows}</tbody>
+    <tfoot><tr><td colspan="4">Subtotal</td><td>${money(sub)}</td></tr>${prof.tax?`<tr><td colspan="4">Sales tax ${prof.tax}%</td><td>${money(Q.tx)}</td></tr>`:''}<tr><th colspan="4">Total</th><th>${money(sub+Q.tx)}</th></tr></tfoot></table>
+    <p class="hint">Galvanized sheet metal fabricated to the sizes shown. Prices good for 30 days. Delivery and installation not included unless listed.</p>
+    <p class="hint">${esc(COPY)}</p>`;
+  document.body.classList.add('cq');const done=()=>{document.body.classList.remove('cq');removeEventListener('afterprint',done)};addEventListener('afterprint',done);window.print();setTimeout(done,60000)}
 function fillProf(){
-  for(const k of Object.keys(PROF_D))$('s_'+k).value=['scrap','labor','steel'].includes(k)?prof[k]:fr(prof[k]);
+  for(const k of Object.keys(PROF_D)){const el=$('s_'+k);if(el)el.value=PLAIN_K.includes(k)?prof[k]:fr(prof[k])}
   $('rateBox').innerHTML='<div class="row">'+GAUGES.map((g,i)=>`<div><label for="r_${i}">${esc(g)} $/sq ft</label><input id="r_${i}" data-g="${esc(g)}" inputmode="decimal" value="${prof.rate[g]}"></div>`).join('')+'</div>';
 }
 function initShop(){
@@ -1609,6 +1640,7 @@ function initShop(){
     else if(t.dataset.g){const v=parse(t.value);if(isFinite(v)&&v>=0)prof.rate[t.dataset.g]=v}else return;
     store.prof=prof;save();renderCut()});
   $('sReset').addEventListener('click',()=>{prof=Object.assign({},PROF_D,{rate:Object.assign({},RATE_D)});store.prof=prof;save();fillProf();renderCut()});
+  $('cqBtn').addEventListener('click',custQuote);
   $('flatClose').addEventListener('click',()=>$('flatDlg').close());
   $('flatPrev').addEventListener('click',()=>viewFlat(+$('flatDlg').dataset.i-1));$('flatNext').addEventListener('click',()=>viewFlat(+$('flatDlg').dataset.i+1));
   $('flatSave').addEventListener('click',async()=>{const f=flatsNow[+$('flatDlg').dataset.i];if(f)$('flatMsg').textContent=await saveFile(flatName(f),dxf(f,$('bendLayer').checked),'application/dxf')});

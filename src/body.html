@@ -93,8 +93,10 @@
   <div id="memBox"><h2>Stock cut list</h2>
   <table class="stack" id="mem"><thead><tr><th>Part</th><th>Stock</th><th>Cut length</th><th>Ends</th><th>Qty</th></tr></thead><tbody></tbody></table></div>
   <h2>Quote helper</h2>
-  <p class="hint">Rough numbers from the flat sizes. Set your rates under Shop settings.</p>
+  <p class="hint">Material from the flat sizes and stock, labor by operation (cuts, bends, rolling, assembly), then markup and tax. Set your numbers under Shop settings.</p>
   <table class="qt" id="quote"><thead><tr><th>Gauge</th><th>Sheet area</th><th>Weight</th><th>Material</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
+  <div class="btns"><button id="cqBtn" class="pri">Customer quote (print or PDF)</button></div>
+  <div id="custQ"></div>
   <details class="more"><summary>Shop settings</summary>
   <p class="hint">Starts on common industry numbers (inches). Change any of them to match your machines; Reset puts the standard numbers back.</p>
   <fieldset><legend>Seams</legend>
@@ -112,10 +114,21 @@
     <label for="s_bd">Bend deduction per 90°</label><input id="s_bd" inputmode="decimal">
   </fieldset>
   <fieldset><legend>Quote rates</legend>
-    <div class="row"><div><label for="s_scrap">Scrap factor %</label><input id="s_scrap" inputmode="decimal"></div>
-    <div><label for="s_labor">Labor $ per piece</label><input id="s_labor" inputmode="decimal"></div></div>
+    <div class="row3"><div><label for="s_scrap">Scrap factor %</label><input id="s_scrap" inputmode="decimal"></div>
+    <div><label for="s_markup">Markup %</label><input id="s_markup" inputmode="decimal"></div>
+    <div><label for="s_tax">Sales tax % (material)</label><input id="s_tax" inputmode="decimal"></div></div>
     <label for="s_steel">Structural steel $ per lb</label><input id="s_steel" inputmode="decimal">
     <div id="rateBox"></div>
+  </fieldset>
+  <fieldset><legend>Labor (minutes)</legend>
+    <label for="s_hr">Shop rate $ per hour</label><input id="s_hr" inputmode="decimal">
+    <div class="row3"><div><label for="s_mCut">Cut each flat part</label><input id="s_mCut" inputmode="decimal"></div>
+    <div><label for="s_mBend">Each bend</label><input id="s_mBend" inputmode="decimal"></div>
+    <div><label for="s_mRoll">Roll a round part</label><input id="s_mRoll" inputmode="decimal"></div></div>
+    <div class="row3"><div><label for="s_mAsm">Assemble a straight</label><input id="s_mAsm" inputmode="decimal"></div>
+    <div><label for="s_mFit">Assemble a fitting</label><input id="s_mFit" inputmode="decimal"></div>
+    <div><label for="s_mMem">Cut and weld a stock piece</label><input id="s_mMem" inputmode="decimal"></div></div>
+    <input id="s_labor" type="hidden">
   </fieldset>
   <p class="hint">Set these to your shop's numbers. They stay on this device.</p>
   <button id="sReset">Reset to standard</button>
