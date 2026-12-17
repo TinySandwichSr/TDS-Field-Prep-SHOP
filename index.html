@@ -1649,6 +1649,7 @@ function rectTaps(p,b,t,L,out){
 function roundTaps(p,D,L,out){
   const R=D/2;
   tapList(p).forEach(([tp,ti,far])=>{
+    if(!far&&tp.ang&&tp.ang<89.5){angTap(tp,ti,R,L,out);return}
     const phi=(FACE_ANG[tp.face]??90)*D2R,r=tp.d/2,pts=[],top=[],idx=[];
     const n=[0,Math.cos(phi),Math.sin(phi)],lat=[0,-Math.sin(phi),Math.cos(phi)];
     if(r>=R*0.95){if(far)return;out.warn.push(`Tap ${ti+1} is too big for this pipe. Use a tee or a reducer.`);return}
@@ -1662,6 +1663,23 @@ function roundTaps(p,D,L,out){
     out.tags.push([`Tap ${ti+1}: ${fr(tp.d)} rd`,vadd([tp.at,0,0],vmul(n,R+tp.col+1.5))]);
   });
 }
+
+// a round branch that leaves the pipe at an angle (45° = wye). Its collar is a cylinder cut where it meets the main pipe.
+function angTap(tp,ti,R,L,out){
+  const th=Math.max(30,Math.min(89,tp.ang))*D2R,r=tp.d/2,phi=(FACE_ANG[tp.face]??90)*D2R;
+  if(r>=R*0.99){out.warn.push(`Branch ${ti+1} is bigger than the main. Make the main the larger size.`);return}
+  const n=[0,Math.cos(phi),Math.sin(phi)],lat=[0,-Math.sin(phi),Math.cos(phi)],u=vadd(vmul([1,0,0],Math.cos(th)),vmul(n,Math.sin(th))),e2=vadd(vmul([1,0,0],-Math.sin(th)),vmul(n,Math.cos(th)));
+  const C=[tp.at,0,0],sTop=(R+Math.max(tp.col,0.5))/Math.sin(th)+r/Math.tan(th),pts=[],top=[],idx=[];
+  for(let i=0;i<RN;i++){const a=2*Math.PI*i/RN,y=r*Math.cos(a)+tp.off,v=r*Math.sin(a);
+    const hgt=Math.sqrt(Math.max(0,R*R-y*y)),s0=(hgt-v*Math.cos(th))/Math.sin(th);
+    const base=vadd(vadd(C,vmul(lat,y)),vmul(e2,v));const P=vadd(base,vmul(u,s0));pts.push(P);top.push(vadd(base,vmul(u,sTop)));
+    let deg=(Math.atan2(P[2],P[1])/D2R-RSEAM)%360;if(deg<0)deg+=360;idx.push([deg/360*RN,P[0]])}
+  out.parts.push({name:'tap collar',tap:ti,b:pts,t:top,closed:true,seams:[0],roll:1,allow:{b:'flange',t:'end'}});
+  out.holes.push({round:1,idx,ti});
+  const xs=pts.map(q=>q[0]);if(Math.min(...xs)<1||Math.max(...xs)>L-1)out.warn.push(`Branch ${ti+1} runs within 1 in of an end. Make the wye longer or move the branch.`);
+  out.tags.push([`Branch ${ti+1}: ${fr(tp.d)} rd at ${Math.round(tp.ang)}°`,vadd(C,vmul(u,sTop+1.5))]);
+}
+const isPipe=t=>t==='pipe'||t==='wye';
 
 // ---------- piece types ----------
 // geom(q) -> {parts:[strip], plates:[], members:[], holes:[], tags:[[text,pt]], warn:[], ports:{in,out}}
@@ -1837,6 +1855,81 @@ T.cap={name:'End cap',grp:'Fittings and unions',noOut:()=>true,
   dims:p=>p.shape==='round'?[['Size',`${fr(p.D)} dia end cap`],['Type',`Slip-on, ${fr(PAN_F)} in. band`]]
     :[['Size',`${fr(p.W)} × ${fr(p.H)} ${p.style==='tdc'?'blank-off':'end cap'}`],['Type',selName('cap','style',p.style)]],
   inherit:(p,s)=>{if(s.d){p.shape='round';p.D=s.d}else if(s.w){p.shape='rect';p.W=s.w;p.H=s.h}}};
+// ---------- more fittings: offset, register boot, wye, damper ----------
+const OFF_DIR=[['up','Up'],['down','Down'],['left','Left'],['right','Right']];
+const offVec=q=>({up:[0,q.F],down:[0,-q.F],left:[q.F,0],right:[-q.F,0]})[q.dir]||[0,q.F];
+T.offset={name:'Offset',grp:'Duct',ends:'rect',taps:1,split:T.rect.split,dsplit:4,
+  fields:[['W','Width',12],['H','Height',8],['dir','Moves','up',{sel:OFF_DIR}],['F','Offset (how far it moves)',6],
+    ['L','Length',null,{auto:q=>Math.max(6,Math.ceil(q.F/Math.tan(30*D2R))),hint:'Blank = shortest length at 30° (standard). Tight spot: 45° is the steepest to use.'}]],
+  geom(p){const [oy,oz]=offVec(p),b=rectLoop(0,p.W,p.H),t=rectLoop(p.L,p.W,p.H,oy,oz);
+    const o=G({ports:{in:port([0,0,0],[1,0,0],{w:p.W,h:p.H}),out:port([p.L,oy,oz],[1,0,0],{w:p.W,h:p.H})}});
+    const ang=Math.atan2(p.F,p.L)/D2R;if(ang>45.5)o.warn.push(`The offset runs at ${ang.toFixed(0)}°. Keep it at 45° or less; make it longer.`);
+    o.parts.push({name:'offset',b,t,closed:true,seams:SEAMS_RECT[p.split],creases:new Set([0,1,2,3]),allow:{b:'end',t:'end'}});
+    o.tags.push([`${fr(p.W)} × ${fr(p.H)}`,[0,0,p.H/2+2]],[`${fr(p.F)} ${p.dir}`,[p.L,oy,oz+p.H/2+2]],[`${fr(p.L)} long`,[p.L/2,-p.W/2-4,-p.H/2]]);
+    rectTaps(p,b,t,p.L,o);return o},
+  gauge:p=>rectGauge(Math.max(p.W,p.H)),
+  dims:p=>[['Size',`${fr(p.W)} × ${fr(p.H)}`],['Offset',`${fr(p.F)} ${p.dir}`],['Length',fr(p.L)]],
+  inherit:(p,s)=>{if(s.w){p.W=s.w;p.H=s.h}}};
+// register boot: round collar in, rectangular register opening out (the floor or ceiling vent)
+T.boot={name:'Register boot',grp:'Duct',ends:'round',
+  fields:[['style','Type','side',{sel:[['side','90° boot (collar on the side)'],['straight','Straight boot (collar on the bottom)']]}],
+    ['W','Register length',10],['H','Register width',4],['D','Collar diameter',6],
+    ['Dp','Depth',null,{auto:q=>q.style==='side'?q.D+2:Math.max(5,Math.ceil(Math.max(Math.abs(q.W-q.D),Math.abs(q.H-q.D))/2/Math.tan(30*D2R))),hint:'Blank = standard: collar + 2 in. for a 90° boot; for a straight boot, deep enough to taper at 30°'}]],
+  geom(p){const o=G({}),cl=2,b=rectLoop(0,p.W,p.H),t=rectLoop(p.Dp,p.W,p.H),f=0.5;
+    o.parts.push({name:'boot body',b,t,closed:true,seams:[0],creases:new Set([0,1,2,3]),allow:{b:'flange',t:'flange'}},faceStrip(rectLoop(0,p.W,p.H),'boot bottom'));
+    const pan=panBlank('boot bottom',p.W,p.H,f);
+    if(p.style==='straight'){
+      // straight boot: the body tapers from the register down to the round collar (a short square to round)
+      const g=T.s2r.geom({W:p.W,H:p.H,D:p.D,L:p.Dp,oy:0,oz:0,split:2});const body=g.parts[0];body.name='boot body';body.allow={b:'flange',t:'end'};
+      o.parts=[body,{name:'collar',roll:1,b:circLoop(p.Dp-0.01,p.D),t:circLoop(p.Dp+cl,p.D),closed:true,seams:[0],allow:{b:'flange',t:'end'}}];
+      o.ports={in:port([p.Dp+cl,0,0],[-1,0,0],{d:p.D}),out:port([0,0,0],[-1,0,0],{w:p.W,h:p.H})};
+      o.tags.push([`${fr(p.W)} × ${fr(p.H)} register`,[-1.5,0,p.H/2+1.5]],[`${fr(p.D)} collar`,[p.Dp+cl+1.5,0,p.D/2+1]]);return o}
+    else{
+      if(p.D>p.Dp-0.5)o.warn.push('The collar does not fit the depth. Make the boot deeper.');if(p.D>p.W-1)o.warn.push('The collar is wider than the register length.');
+      const q={taps:[{face:'top',shape:'round',d:p.D,w:0,h:0,at:p.Dp/2,off:0,col:cl,thru:0}]};rectTaps(q,b,t,p.Dp,o);
+      o.warn=o.warn.filter(w=>!/^Tap 1/.test(w));o.tags=o.tags.filter(g=>!/^Tap 1/.test(g[0]));o.parts.forEach(s=>{if(s.name==='tap collar'){s.name='collar';delete s.tap}});
+      o.ports={in:port([p.Dp/2,0,p.H/2+cl],[0,0,-1],{d:p.D},[1,0,0]),out:port([p.Dp,0,0],[1,0,0],{w:p.W,h:p.H})}}
+    o.flatPlates=[pan];
+    o.tags.push([`${fr(p.W)} × ${fr(p.H)} register`,[p.Dp+1.5,0,p.H/2+1.5]],[`${fr(p.D)} collar`,[p.Dp/2,0,p.H/2+cl+1.5]]);return o},
+  gauge:p=>'26 ga galv',
+  dims:p=>[['Type',selName('boot','style',p.style)],['Register',`${fr(p.W)} × ${fr(p.H)}`],['Collar',fr(p.D)+' dia'],['Depth',fr(p.Dp)]],
+  inherit:(p,s)=>{if(s.d)p.D=s.d}};
+// wye / tee: round main with a branch. The branch is Tap 1 (angle 45° = wye, 90° = tee); add more taps for a double wye or cross.
+T.wye=Object.assign({},T.pipe,{name:'Wye / tee (round)',grp:'Fittings and unions',
+  fields:[['D','Main diameter',8],['L','Length',null,{auto:q=>{const t=(q.taps||[])[0]||{d:6,at:3,ang:45},th=(t.ang&&t.ang<90?t.ang:90)*D2R;return Math.max(8,Math.ceil(t.at+t.d/2/Math.sin(th)+q.D/2/Math.tan(th)+1.5))},hint:'Blank = long enough to clear the branch by 1 1/2 in.'}]],
+  init(p){p.taps=[Object.assign(newTap(),{d:6,at:3,col:3,ang:45})]},
+  geom(p){const o=T.pipe.geom(p);o.warn=o.warn.filter(w=>!/^Over 60/.test(w));if(!(p.taps||[]).length)o.warn.push('No branch. Add a tap, or use a plain round pipe.');return o},
+  dims:p=>[['Main',fr(p.D)+' dia'],['Length',fr(p.L)]],
+  inherit:(p,s)=>{if(s.d){p.D=s.d;if(p.taps&&p.taps[0])p.taps[0].d=Math.min(p.taps[0].d,s.d)}}});
+// volume damper: a short body with a blade on a shaft
+T.damper={name:'Volume damper',grp:'Fittings and unions',
+  fields:[['shape','Fits','round',{sel:[['round','Round pipe'],['rect','Rectangular duct']]}],['D','Pipe diameter',8],['W','Duct width',12],['H','Duct height',8],
+    ['L','Length',null,{auto:q=>q.shape==='round'?6:8,hint:'Blank = 6 in. round, 8 in. rectangular'}]],
+  hide:p=>p.shape==='round'?['W','H']:['D'],
+  geom(p){const o=G({}),rd=p.shape==='round',m=p.L/2,cl=1/16;
+    if(rd){o.parts.push({name:'damper body',roll:1,b:circLoop(0,p.D),t:circLoop(p.L,p.D),closed:true,seams:[0],allow:{b:'end',t:'end'}},faceStrip(circLoop(m,p.D-2*cl),'blade'));
+      o.flatPlates=[{name:'damper blade',qty:1,outline:Array.from({length:96},(_,i)=>{const a=2*Math.PI*i/96,r=p.D/2-cl;return [r*Math.cos(a),r*Math.sin(a)]}),circles:[],bends:[],btxt:'No bends. Drill 3/8 shaft holes in the body at the middle, top and bottom'}];
+      o.ports={in:port([0,0,0],[1,0,0],{d:p.D}),out:port([p.L,0,0],[1,0,0],{d:p.D})};o.tags.push([`Damper ${fr(p.D)} dia`,[m,0,p.D/2+2]])}
+    else{const b=rectLoop(0,p.W,p.H),t=rectLoop(p.L,p.W,p.H);
+      o.parts.push({name:'damper body',b,t,closed:true,seams:[0,2],creases:new Set([0,1,2,3]),allow:{b:'end',t:'end'}},faceStrip(rectLoop(m,p.W-2*cl,p.H-2*cl),'blade'));
+      o.flatPlates=[{name:'damper blade',qty:1,outline:[[0,0],[p.W-2*cl,0],[p.W-2*cl,p.H-2*cl],[0,p.H-2*cl]],circles:[],bends:[],btxt:'No bends. Drill 3/8 shaft holes in the body sides at the middle'}];
+      o.ports={in:port([0,0,0],[1,0,0],{w:p.W,h:p.H}),out:port([p.L,0,0],[1,0,0],{w:p.W,h:p.H})};o.tags.push([`Damper ${fr(p.W)} × ${fr(p.H)}`,[m,0,p.H/2+2]]);
+      if(Math.max(p.W,p.H)>24)o.warn.push('Over 24 in: use an opposed-blade damper (several blades). This draws a single blade.')}
+    return o},
+  gauge:p=>p.shape==='round'?roundGauge(p.D):rectGauge(Math.max(p.W,p.H)),
+  dims:p=>[['Fits',p.shape==='round'?fr(p.D)+' dia pipe':`${fr(p.W)} × ${fr(p.H)} duct`],['Length',fr(p.L)],['Blade','Single blade on a 3/8 shaft, locking quadrant']],
+  inherit:(p,s)=>{if(s.d){p.shape='round';p.D=s.d}else if(s.w){p.shape='rect';p.W=s.w;p.H=s.h}}};
+// access door: a door panel and a frame. Cut the opening in the duct with Add hole (collar 0).
+T.door={name:'Access door',grp:'Flat and bent',
+  fields:[['W','Opening width',12],['H','Opening height',12],['lap','Lap past the opening',1,{adv:1,hint:'How far the door and frame cover past the cut opening on each side'}]],
+  geom(p){const o=G({}),L=p.lap,fw=p.W+2*L,fh=p.H+2*L,hr=3/32,ins=L/2;
+    const holes=(x0,y0)=>[[x0+ins,y0+ins,hr],[x0+fw-ins,y0+ins,hr],[x0+fw-ins,y0+fh-ins,hr],[x0+ins,y0+fh-ins,hr]];
+    o.plates.push({name:'door frame',outline:[[0,0],[fw,0],[fw,fh],[0,fh]],holes:[[[L,L],[L+p.W,L],[L+p.W,L+p.H],[L,L+p.H]]],circles:holes(0,0),btxt:'No bends. Screws through the duct at the corners'});
+    const dx=fw+3;o.plates.push({name:'door panel',outline:[[dx,0],[dx+fw,0],[dx+fw,fh],[dx,fh]],holes:[],circles:holes(dx,0),btxt:'No bends. Add a gasket and two sash locks or screws'});
+    o.tags.push([`Frame: ${fr(p.W)} × ${fr(p.H)} opening`,[fw/2,-2.5,0]],[`Door ${fr(fw)} × ${fr(fh)}`,[dx+fw/2,-2.5,0]]);
+    if(p.W<6||p.H<6)o.warn.push('Openings under 6 in. are hard to reach through.');return o},
+  gauge:p=>'22 ga galv',
+  dims:p=>[['Opening',`${fr(p.W)} × ${fr(p.H)}`],['Door and frame',`${fr(p.W+2*p.lap)} × ${fr(p.H+2*p.lap)}`]]};
 // a flat sheet with cutouts placed from the lower left corner
 const CUT_SHAPES=[['round','Round hole'],['rect','Square / rect'],['slot','Slot']];
 function newCut(p){return {shape:'round',d:4,w:6,h:4,x:(p&&p.W/2)||6,y:(p&&p.H/2)||6}}
@@ -2000,7 +2093,7 @@ function airCalc(){
   if(!list.length)return R;
   R.src=src.i;
   const entry=!src.link.in?'in':!src.link.out?'out':'in';
-  const shapeOf=(n,k)=>{if(k==='in'||k==='out')return n.g.ports[k].shape;const t=n.q.taps[+k.slice(1)];return t.shape==='round'||n.p.type==='pipe'?{d:t.d}:{w:t.w,h:t.h}};
+  const shapeOf=(n,k)=>{if(k==='in'||k==='out')return n.g.ports[k].shape;const t=n.q.taps[+k.slice(1)];return t.shape==='round'||isPipe(n.p.type)?{d:t.d}:{w:t.w,h:t.h}};
   const seen=new Set(),order=[];
   (function walk(n,ent,up){seen.add(n);n.ent=ent;n.up=up;n.kids=[];n.terms=[];order.push(n);
     for(const k of n.ports){if(k===ent)continue;const L=n.link[k];
@@ -2131,7 +2224,7 @@ function cleanPiece(x){
   if(d.split&&d.split.some(s=>s[0]===+x.split))p.split=+x.split;
   if(d.turn&&TURNS.some(t=>t[0]===x.turn))p.turn=x.turn;
   if(d.taps&&Array.isArray(x.taps))p.taps=x.taps.slice(0,20).map(t=>{const n=newTap();for(const k of ['d','w','h','at','off','col'])if(t&&isFinite(+t[k]))n[k]=+t[k];
-    if(t&&FACES_R.some(f=>f[0]===t.face))n.face=t.face;n.thru=t&&+t.thru?1:0;if(t&&['round','rect'].includes(t.shape))n.shape=t.shape;return n});
+    if(t&&FACES_R.some(f=>f[0]===t.face))n.face=t.face;if(t&&+t.ang>=30&&+t.ang<90)n.ang=+t.ang;n.thru=t&&+t.thru?1:0;if(t&&['round','rect'].includes(t.shape))n.shape=t.shape;return n});
   if(d.cuts&&Array.isArray(x.cuts))p.cuts=x.cuts.slice(0,60).map(c=>{const n=newCut();for(const k of ['d','w','h','x','y'])if(c&&isFinite(+c[k]))n[k]=+c[k];
     if(c&&CUT_SHAPES.some(s=>s[0]===c.shape))n.shape=c.shape;return n});
   if(x.at&&['x','y','z'].every(k=>isFinite(+x.at[k]))){p.at={x:+x.at.x,y:+x.at.y,z:+x.at.z,r:+x.at.r||0,top:x.at.top?1:0};
@@ -2403,7 +2496,7 @@ function selectKeep(i){job.sel=i;renderEditor();update();phTab('edit')}
 let sayT=0;function say(t){const h=$('hint');h.textContent=t;h.classList.add('on');clearTimeout(sayT);sayT=setTimeout(()=>{h.classList.remove('on');h.textContent=holeMode?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it'},3500)}
 function setHoleMode(on){holeMode=on;$('holeBtn').setAttribute('aria-pressed',on);$('view').classList.toggle('holing',on);
   $('hint').textContent=on?'Tap a surface to put a hole there':'Drag to spin · pinch to zoom · tap a part to pick it';if(on)closePop()}
-const HOLE_TYPES=['rect','plenum','trans','pipe','plate'];
+const HOLE_TYPES=['rect','plenum','trans','pipe','wye','offset','plate'];
 // ---------- move a part into place in the assembly ----------
 let moveMode=false;
 const HINT0='Drag to spin · pinch to zoom · tap a part to pick it';
@@ -2430,7 +2523,7 @@ function placeAt(P,nrm,hostPi,tapIx){
     if(up){p.at.d=[0,0,1];p.at.u=[-Math.cos(r*D2R),-Math.sin(r*D2R),0].map(v=>Math.round(v*1e9)/1e9)}
     setMoveMode(false);renderEditor();update();say('This piece now starts its own run. The pieces after it follow it.');return}
   if(p.type==='hanger'){
-    if(!host||!['rect','pipe'].includes(host.type)||!pickXf[hostPi]){say('Tap a straight duct or round pipe to hang it on.');return}
+    if(!host||!['rect','pipe','wye'].includes(host.type)||!pickXf[hostPi]){say('Tap a straight duct or round pipe to hang it on.');return}
     const {q}=readPiece(host),l=pickInv[hostPi](P),hh=host.type==='rect'?q.H/2:q.D/2,ang=dirAt([l[0],0,0]);
     if(ang==null){say('That duct runs straight up. Hangers go on level duct.');return}
     pushUndo();const base=pickXf[hostPi]([l[0],0,-hh]);
@@ -2466,7 +2559,7 @@ function mateEnd(p,host,hostPi,P){
 // ---------- joints: at.mate={h:host id, he:'in'|'out'|'tap', ti, oe: our end 'in'|'out', spin:0-3} ----------
 function hostPort(hi,he,ti,xf){const host=job.pieces[hi];if(!host||!xf)return null;const hg=T[host.type].geom(readPiece(host).q);
   if(he==='tap'){const c=hg.parts.find(s=>s.name==='tap collar'&&s.tap===ti),tp=(host.taps||[])[ti];if(!c||!tp)return null;const avg=a=>a.reduce((m,v)=>vadd(m,vmul(v,1/a.length)),[0,0,0]),cb=avg(c.b),ct=avg(c.t),o=xf(ct),d=vnorm(vsub(o,xf(cb)));
-    let u=vnorm(vsub(xf(vadd(cb,[1,0,0])),xf(cb)));u=vnorm(vsub(u,vmul(d,vdot(u,d))));return {o,d,u,shape:tp.shape==='rect'&&host.type!=='pipe'?{w:tp.h,h:tp.w}:{d:tp.d},flow:'out'}}
+    let u=vnorm(vsub(xf(vadd(cb,[1,0,0])),xf(cb)));u=vnorm(vsub(u,vmul(d,vdot(u,d))));return {o,d,u,shape:tp.shape==='rect'&&!isPipe(host.type)?{w:tp.h,h:tp.w}:{d:tp.d},flow:'out'}}
   if(!hg.ports)return null;const pt=hg.ports[he],o=xf(pt.pos);return {o,d:vnorm(vsub(xf(vadd(pt.pos,pt.dir)),o)),u:vnorm(vsub(xf(vadd(pt.pos,pt.up)),o)),shape:pt.shape,flow:he}}
 function solveJoint(p,J,oe,spin){
   const g0=T[p.type].geom(readPiece(p).q),F=frameOf(g0.ports.in),roll=(+p.turn||0)*D2R,loc=r=>{if(roll)r=vrot(r,F.d,roll);return [vdot(r,F.d),vdot(r,F.l),vdot(r,F.u)]};
@@ -2528,7 +2621,7 @@ function addHoleAt(pi,pt){
   pushUndo();
   if(p.type==='plate'){const c=newCut(q);c.x=Math.round(pt[0]*16)/16;c.y=Math.round(pt[1]*16)/16;p.cuts.push(c);finishHole(pi,'cut',p.cuts.length-1);return}
   const t=newTap();t.at=Math.round(Math.max(0,Math.min(q.L,pt[0]))*16)/16;
-  if(p.type==='pipe'){const R=q.D/2;let th=Math.atan2(pt[2],pt[1])/D2R;if(th<0)th+=360;
+  if(isPipe(p.type)){const R=q.D/2;let th=Math.atan2(pt[2],pt[1])/D2R;if(th<0)th+=360;
     const near=Object.entries(FACE_ANG).map(([f,a])=>[f,a,Math.abs(((th-a+540)%360)-180)]).sort((x,y)=>x[2]-y[2])[0];
     t.face=near[0];t.off=Math.round(R*Math.sin((near[1]-th)*D2R)*16)/16;t.d=Math.max(3,Math.min(6,Math.floor(q.D*0.6)));
   }else{const g=T[p.type].geom(q),b=g.parts[0].b,tt=g.parts[0].t,s=Math.max(0,Math.min(1,pt[0]/q.L));let best=null;
@@ -2548,7 +2641,7 @@ function renderPop(){
       ${!isSide(p)?`<div class="rgrid jgrid"><button data-rot="align" class="pri">✓ Align openings</button>${p.at&&p.at.mate?`<button data-rot="spin">⟳ Spin on joint</button><button data-rot="flip">⇄ Flip ends</button>`:''}</div>`:''}
       <div class="rgrid"><button data-rot="turnL">⟲ Turn left</button><button data-rot="turnR">⟳ Turn right</button><button data-rot="tip">⤒ Tip 90°</button><button data-rot="roll">↻ ${elb?'Point elbow':'Roll 90°'}</button></div>
       <p class="hint">${!isSide(p)&&!p.at?(elb?'Point elbow swings it left, up, right or down. ':'')+'Turn and tip move the whole run this piece is on.':'Each tap turns it 90°.'}</p>`;$('pop').hidden=false;return}const p=job.pieces[pop.pi],x=pop.kind==='tap'?(p.taps||[])[pop.i]:(p.cuts||[])[pop.i];if(!x){closePop();return}
-  const a=k=>`data-pk="${k}"`,rd=p.type==='pipe';let h;
+  const a=k=>`data-pk="${k}"`,rd=isPipe(p.type);let h;
   if(pop.kind==='tap'){h=`<div class="sh"><b>Tap ${pop.i+1} · ${esc((T[p.type].faces||FACES_R).find(f=>f[0]===x.face)[1])}</b><button id="popX">Done</button></div><div class="shf">`+
     (rd?'':`<div style="grid-column:1/-1"><label for="pp_shape">Shape</label><select id="pp_shape" ${a('shape')}>${opts([['round','Round'],['rect','Rectangular']],x.shape)}</select></div>`)+
     (x.shape==='round'||rd?inp('pp_d',a('d'),'Diameter',x.d):inp('pp_w',a('w'),'Along the run',x.w)+inp('pp_h',a('h'),'Across',x.h))+
@@ -2589,7 +2682,7 @@ function addPlenum(){pushUndo();const p=newPiece('plenum');p.at={x:0,y:0,z:0,r:0
   if(hook){const J=pickXf[0]?hostPort(0,'tap',0,pickXf[0]):null;if(J){const m=r0.at.mate;bestJoint(r0,m,J,false);setJoint(r0,m,J)}renderEditor();update();resolveJoints()}
   say(hook?`Plenum added on the unit, with ${pName(r0,k+1)} hooked to its takeoff. Set the unit's opening size. Undo if you did not want that.`:'Plenum added. Set the unit opening size, then add the trunk.')}
 // add-part picker
-const BLURB={rect:'Rectangular duct, W × H × length',plenum:'Box on the furnace or unit: closed top, trunk takeoff',cap:'Closes the end of a duct or pipe, sized to match',trans:'Rectangle to rectangle, with offsets',elbow:'Rectangular radius elbow, any angle',s2r:'Rectangle to round',pipe:'Round pipe',relbow:'Gored round elbow',reducer:'Round to smaller round',union:'Couplings, draw bands, flex, TDC and S and drive joints',
+const BLURB={offset:'Moves the duct over or up around a beam',boot:'Floor or ceiling register boot with a round collar',wye:'Round branch at 45° (wye) or 90° (tee)',damper:'Balancing damper, round or rectangular',door:'Access door and frame, flat cut parts',rect:'Rectangular duct, W × H × length',plenum:'Box on the furnace or unit: closed top, trunk takeoff',cap:'Closes the end of a duct or pipe, sized to match',trans:'Rectangle to rectangle, with offsets',elbow:'Rectangular radius elbow, any angle',s2r:'Rectangle to round',pipe:'Round pipe',relbow:'Gored round elbow',reducer:'Round to smaller round',union:'Couplings, draw bands, flex, TDC and S and drive joints',
   plate:'Flat sheet, place round, square and slot cutouts',custom:'Flashing, caps, Z-bars from legs and bends',stand:'Legs, top frame, bracing, foot plates',bracket:'Wall arms with braces, shelf rails',mount:'Rails and cross members, legs optional',hanger:'Trapeze or strap, rod size and spacing',member:'One piece of angle, tube, channel, strut, bar or rod'};
 function openAdd(){
   $('addTabs').innerHTML=GROUPS.map((g,i)=>`<button data-g="${i}" aria-pressed="${i===addG}">${esc(GSHORT[g]||g)}</button>`).join('');
@@ -2655,13 +2748,14 @@ function renderProf(){
 }
 const inp=(id,attrs,label,v,mode='decimal')=>`<div><label for="${id}">${label}</label><input id="${id}" ${attrs} inputmode="${mode}" value="${esc(fr(v))}"></div>`;
 function renderTaps(){
-  const p=cur(),rd=p.type==='pipe';
+  const p=cur(),rd=isPipe(p.type);
   $('tapList').innerHTML=(p.taps||[]).map((t,i)=>{const a=k=>`data-tap="${i}" data-tk="${k}"`;return `<fieldset class="tap"><legend>Tap ${i+1}</legend>
     <div class="row"><div><label for="tp${i}face">Face</label><select id="tp${i}face" ${a('face')}>${opts(T[p.type].faces||FACES_R,t.face)}</select></div>
     ${rd?'<div></div>':`<div><label for="tp${i}shape">Shape</label><select id="tp${i}shape" ${a('shape')}>${opts([['round','Round'],['rect','Rectangular']],t.shape)}</select></div>`}</div>
     ${t.shape==='round'||rd?`<div class="row">${inp(`tp${i}d`,a('d'),'Diameter',t.d)}${inp(`tp${i}col`,a('col'),'Collar',t.col)}</div>`
       :`<div class="row">${inp(`tp${i}w`,a('w'),'Along the run',t.w)}${inp(`tp${i}h`,a('h'),'Across',t.h)}</div><div class="row">${inp(`tp${i}col`,a('col'),'Collar',t.col)}<div></div></div>`}
-    <div><label for="tp${i}thru">Cut</label><select id="tp${i}thru" ${a('thru')}>${opts(THRU,String(t.thru?1:0))}</select></div>
+    ${rd?`<div class="row"><div><label for="tp${i}ang">Branch angle</label><select id="tp${i}ang" ${a('ang')}>${opts([['90','90° (tee, straight out)'],['45','45° (wye)']],String(t.ang&&t.ang<90?45:90))}</select></div><div><label for="tp${i}thru">Cut</label><select id="tp${i}thru" ${a('thru')}>${opts(THRU,String(t.thru?1:0))}</select></div></div>`
+    :`<div><label for="tp${i}thru">Cut</label><select id="tp${i}thru" ${a('thru')}>${opts(THRU,String(t.thru?1:0))}</select></div>`}
     <div class="row">${inp(`tp${i}at`,a('at'),'Center from inlet end',t.at)}${inp(`tp${i}off`,a('off'),'Off center',t.off,'text')}</div>
     <button data-tapdel="${i}">Remove tap ${i+1}</button></fieldset>`}).join('');
 }
@@ -2771,7 +2865,7 @@ function pieceRows(p){
   if(!d.frame)r.push(['Gauge',pGauge(p)+(p.gauge||job.gauge!=='auto'?'':' (standard)')]);
   if(endName(p))r.push(['Ends',endName(p)]);if(splitName(p))r.push(['Made in',splitName(p)]);
   if(d.turn)r.push(['Turns',TURNS.find(t=>t[0]===p.turn)[1]]);
-  (q.taps||[]).forEach((t,i)=>r.push([`Tap ${i+1}`,`${t.shape==='round'||p.type==='pipe'?fr(t.d)+' round':fr(t.w)+' × '+fr(t.h)+' rect'} on ${FACES_R.find(f=>f[0]===t.face)[1].toLowerCase()}, center ${fr(t.at)} from inlet${t.off?`, ${fr(t.off)} off center`:''}, ${fr(t.col)} collar${t.thru?', cut through both walls':''}`]));
+  (q.taps||[]).forEach((t,i)=>r.push([`Tap ${i+1}`,`${t.shape==='round'||isPipe(p.type)?fr(t.d)+' round'+(t.ang&&t.ang<90?` at ${Math.round(t.ang)}°`:''):fr(t.w)+' × '+fr(t.h)+' rect'} on ${FACES_R.find(f=>f[0]===t.face)[1].toLowerCase()}, center ${fr(t.at)} from inlet${t.off?`, ${fr(t.off)} off center`:''}, ${fr(t.col)} collar${t.thru?', cut through both walls':''}`]));
   if(p.note)r.push(['Notes',p.note]);return r;
 }
 // airflow for the print, the email and the text copy
@@ -2959,8 +3053,8 @@ function pieceFlats(p,pi){
     return {flats:out,members:[],warn};
   }
   const g=T[p.type].geom(q);
-  for(const pl of g.plates)push({polys:[pl.outline,...pl.holes],circles:pl.circles.slice(),bends:[],btxt:'No bends'},p.type==='plate'?'sheet':'plate');
-  for(const fp of g.flatPlates||[])push({polys:[fp.outline],circles:fp.circles.slice(),bends:(fp.bends||[]).map(b=>b.map(v=>v.slice())),btxt:fp.btxt||'No bends',gauge:fp.gauge},fp.name,fp.qty);
+  for(const pl of g.plates)push({polys:[pl.outline,...pl.holes],circles:pl.circles.slice(),bends:[],btxt:pl.btxt||'No bends'},pl.name||(p.type==='plate'?'sheet':'plate'),pl.qty||1);
+  for(const fp of g.flatPlates||[])push({polys:[fp.outline,...(fp.holes||[])],circles:fp.circles.slice(),bends:(fp.bends||[]).map(b=>b.map(v=>v.slice())),btxt:fp.btxt||'No bends',gauge:fp.gauge},fp.name,fp.qty);
   const placed=new Set();
   g.parts.forEach(s=>{if(s.noFlat||s.ghost)return;
     if(!s.closed){push(stripFlat(s.b,s.t,s.allow,p,s.creases,s.soft,s.roll),s.name);return}
@@ -3115,9 +3209,9 @@ function init(){
   $('profEd').addEventListener('input',e=>{const i=e.target.dataset.leg;if(i==null)return;cur().legs[+i][+e.target.dataset.j]=parse(e.target.value);update()});
   $('profEd').addEventListener('click',e=>{const p=cur();if(e.target.id==='legAdd'){if(p.legs.length)p.legs[p.legs.length-1][1]=p.legs[p.legs.length-1][1]||90;p.legs.push([1,0]);renderProf();update()}
     const r=e.target.closest('[data-rm]');if(r&&p.legs.length>1){p.legs.splice(+r.dataset.rm,1);p.legs[p.legs.length-1][1]=0;renderProf();update()}});
-  $('tapAdd').addEventListener('click',()=>{const p=cur(),t=newTap(),{q}=readPiece(p);t.at=Math.round((q.L||24)/2);if(p.type==='pipe')t.d=Math.min(6,Math.max(3,Math.floor((q.D||8)*0.6)));p.taps.push(t);renderTaps();update()});
+  $('tapAdd').addEventListener('click',()=>{const p=cur(),t=newTap(),{q}=readPiece(p);t.at=Math.round((q.L||24)/2);if(isPipe(p.type))t.d=Math.min(6,Math.max(3,Math.floor((q.D||8)*0.6)));p.taps.push(t);renderTaps();update()});
   $('tapList').addEventListener('input',e=>{const i=e.target.dataset.tap,k=e.target.dataset.tk;if(i==null)return;const t=cur().taps[+i];
-    if(k==='face'||k==='shape'){t[k]=e.target.value;if(k==='shape')renderTaps()}else if(k==='thru')t.thru=+e.target.value;else t[k]=parse(e.target.value);update()});
+    if(k==='face'||k==='shape'){t[k]=e.target.value;if(k==='shape')renderTaps()}else if(k==='thru')t.thru=+e.target.value;else if(k==='ang'){if(+e.target.value<90)t.ang=+e.target.value;else delete t.ang}else t[k]=parse(e.target.value);update()});
   $('tapList').addEventListener('click',e=>{const b=e.target.closest('[data-tapdel]');if(b){pushUndo();closePop();cur().taps.splice(+b.dataset.tapdel,1);renderTaps();update()}});
   $('cutAdd').addEventListener('click',()=>{const p=cur();p.cuts.push(newCut(readPiece(p).q));renderCuts();update()});
   $('cutList').addEventListener('input',e=>{const i=e.target.dataset.cut,k=e.target.dataset.ck;if(i==null)return;const c=cur().cuts[+i];
