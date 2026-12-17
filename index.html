@@ -279,6 +279,8 @@ fieldset.tap button{margin-top:8px}
 .phdlg{max-width:min(96vw,1100px)}.phdlg img{max-width:100%;max-height:75vh;display:block;margin:auto}
 .phprint{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;padding:12px}
 .phprint figure{margin:0;break-inside:avoid}.phprint img{width:100%;border:1px solid #ccc}.phprint figcaption{font-size:13px;margin-top:4px}
+#gcBox svg{display:block;max-height:62vh;width:100%}
+.fbtns button{white-space:nowrap}
 
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -379,7 +381,9 @@ fieldset.tap button{margin-top:8px}
   <div class="row3"><div><label for="s_sW">Sheet width</label><input id="s_sW" inputmode="decimal"></div><div><label for="s_sH">Sheet length</label><input id="s_sH" inputmode="decimal"></div><div><label for="s_gap">Space between parts</label><input id="s_gap" inputmode="decimal"></div></div>
   <p class="hint" id="nestSum"></p><div id="nestWarn"></div>
   <div class="btns flatbtns" id="nestBox"></div>
-  <div class="btns"><button id="nestAll" class="pri">Save all sheets</button></div>
+  <div class="btns"><button id="gcAll" class="pri">Save plasma code, all sheets</button><button id="nestAll">Save all sheet DXFs</button></div>
+  <details class="info"><summary>Plasma settings (OpenBuilds GRBL, torch height probe, 1.1 mm kerf)</summary>
+  <p class="hint">Only 16 ga at 2000 mm/min is tested on the TDS table. The rest are starting points. Change a number after a good test cut and the code stops calling it untested.</p><div id="plBox"></div></details>
   <p class="hint" id="nestMsg"></p>
   <h2>3D model</h2>
   <p class="hint">The whole assembly as one STL file (inches, Z up), for CAD, a 3D viewer or the customer.</p>
@@ -513,6 +517,9 @@ fieldset.tap button{margin-top:8px}
 <div id="flatBox"></div><p class="hint"><span style="color:#b91c1c;font-weight:700">Red</span> = cut line (includes seam and end allowances) · <span style="color:#2563eb;font-weight:700">Blue dashes</span> = bend</p>
 <div class="btns"><button id="flatPrev">‹ Previous</button><button id="flatNext">Next ›</button><button id="flatSave" class="pri">Save DXF</button><button id="flatClose">Close</button></div><p class="hint" id="flatMsg"></p></dialog>
 <dialog id="phDlg" class="phdlg"><img id="phBig" alt="Site photo"><p id="phCap" class="hint"></p><div class="btns"><button id="phDlgClose">Close</button></div></dialog>
+<dialog id="gcDlg" class="flatdlg"><h2 style="margin-top:4px" id="gcT"></h2><div id="gcBox"></div><p class="hint" id="gcInfo"></p>
+<p class="hint"><span style="color:#b91c1c;font-weight:700">Red</span> = torch on · <span style="color:#6b7280;font-weight:700">grey dashes</span> = moves with torch off · <span style="color:#16a34a;font-weight:700">green dots</span> = pierces</p>
+<div class="btns"><button id="gcSave" class="pri">Save plasma code (.gcode)</button><button id="gcClose">Close</button></div><p class="hint" id="gcMsg"></p></dialog>
 <dialog id="airDlg" class="airdlg"><h2 style="margin-top:4px">Airflow</h2>
 <p class="hint">Enter what is on the unit's nameplate or spec sheet. The app sends that air down the run, splits it at every open end and tap by size, and checks each duct's speed.</p>
 <div id="airForm"></div>
@@ -3083,6 +3090,14 @@ const PLAIN_K=['sW','sH','scrap','labor','steel','hr','mCut','mBend','mRoll','mA
 const RATE_D={'26 ga galv':1.6,'24 ga galv':1.9,'22 ga galv':2.3,'20 ga galv':2.7,'18 ga galv':3.4,'16 ga galv':4.2,'Aluminum .040':3.5,'Aluminum .063':5.2,'Stainless 22 ga':7.5,'Other (see notes)':2};
 let prof=Object.assign({},PROF_D,store.prof||{});if(store.prof&&store.prof.pocket===1)prof.pocket=PROF_D.pocket; // old placeholder
 prof.rate=Object.assign({},RATE_D,(store.prof||{}).rate||{});
+// plasma settings per gauge (TDS table: OpenBuilds GRBL, torch height probe, 1.1 mm kerf). F mm/min, P pierce delay s, ph/ch mm.
+// Only 16 ga F2000 is confirmed on Mike's table (his Fusion posts); thinner gauges are starting points until he test cuts.
+const PL_D={'26 ga galv':{F:2500,P:0.8,ok:0},'24 ga galv':{F:2500,P:0.8,ok:0},'22 ga galv':{F:2400,P:1,ok:0},'20 ga galv':{F:2200,P:1.2,ok:0},'18 ga galv':{F:2100,P:1.5,ok:0},'16 ga galv':{F:2000,P:1.8,ok:1},
+  'Aluminum .040':{F:2400,P:1,ok:0},'Aluminum .063':{F:2000,P:1.8,ok:0},'Stainless 22 ga':{F:2000,P:1.2,ok:0},'Other (see notes)':{F:2000,P:1.8,ok:0}};
+// plate stock settings from the tds-plasma-gcode tool's table (not confirmed on the table)
+const PL_PLATE=g=>/1\/4/.test(g)?{F:900,P:2,ph:3.8,ch:1.5,ok:0}:/3\/16/.test(g)?{F:1300,P:1.8,ph:3.5,ch:1.5,ok:0}:/1\/8/.test(g)?{F:1600,P:1.8,ph:3,ch:1.2,ok:0}:{F:2000,P:1.8,ok:0};
+prof.pl={};for(const g of GAUGES)prof.pl[g]=Object.assign({},PL_D[g],((store.prof||{}).pl||{})[g]||{});
+function plGet(g){if(!prof.pl[g])prof.pl[g]=Object.assign(PL_PLATE(g),((store.prof||{}).pl||{})[g]||{});return prof.pl[g]}
 function unfold(b,t){
   // lay a ruled strip flat, triangle by triangle, keeping every 3D edge length
   const n=b.length,B=[[0,0]],Tt=[[0,dist(b[0],t[0])]];
@@ -3200,12 +3215,74 @@ function sheetSvgN(sh){const f=sheetFlat(sh),W=prof.sW,H=prof.sH,Y=y=>(H-y).toFi
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${W+2} ${H+2}" class="fsm"><rect x="0" y="0" width="${W}" height="${H}" fill="#fff" stroke="#9ca3af" stroke-width="1" vector-effect="non-scaling-stroke"/>`
     +`<path fill-rule="evenodd" d="${f.polys.map(p=>'M'+p.map(q=>q[0].toFixed(2)+' '+Y(q[1])).join('L')+'Z').join('')}" fill="#e8edf0" stroke="#b91c1c" stroke-width="1" vector-effect="non-scaling-stroke"/>`
     +f.circles.map(([x,y,r])=>`<circle cx="${x.toFixed(2)}" cy="${Y(y)}" r="${r.toFixed(2)}" fill="#fff" stroke="#b91c1c" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join('')+'</svg>'}
+// ---------- plasma G-code (same format as Mike's tds-plasma-gcode tool / Fusion OpenBuilds GRBL post) ----------
+const KERF=1.1,PL_PH=2.5,PL_CH=1.2,PL_LEAD=4,PL_MARGIN=1;
+const pArea=p=>{let a=0;for(let i=0;i<p.length-1;i++)a+=p[i][0]*p[i+1][1]-p[i+1][0]*p[i][1];return a/2};
+const pIn=([x,y],p)=>{let c=false;for(let i=0;i<p.length-1;i++){const [x1,y1]=p[i],[x2,y2]=p[i+1];if((y1>y)!==(y2>y)&&x<(x2-x1)*(y-y1)/(y2-y1)+x1)c=!c}return c};
+function pOffset(poly,d){const pts=poly.slice(0,-1),n=pts.length,out=[];
+  for(let i=0;i<n;i++){const a=pts[(i-1+n)%n],b=pts[i],c=pts[(i+1)%n];
+    let t1=[b[0]-a[0],b[1]-a[1]],l1=Math.hypot(...t1),t2=[c[0]-b[0],c[1]-b[1]],l2=Math.hypot(...t2);if(l1<1e-9||l2<1e-9)continue;t1=[t1[0]/l1,t1[1]/l1];t2=[t2[0]/l2,t2[1]/l2];
+    const n1=[t1[1],-t1[0]],n2=[t2[1],-t2[0]];let bx=n1[0]+n2[0],by=n1[1]+n2[1];const bl=Math.hypot(bx,by);
+    if(bl<1e-9){out.push([b[0]+n1[0]*d,b[1]+n1[1]*d]);continue}bx/=bl;by/=bl;const m=d/Math.max(bx*n1[0]+by*n1[1],1e-9);
+    if(Math.abs(m)>3*Math.abs(d)){out.push([b[0]+n1[0]*d,b[1]+n1[1]*d],[b[0]+n2[0]*d,b[1]+n2[1]*d])}else out.push([b[0]+bx*m,b[1]+by*m])}
+  if(out.length<3)return null;out.push(out[0]);const a0=pArea(poly),a1=pArea(out);if(a1<=0||(d<0&&a1>a0)||(d>0&&a1<a0))return null;return out}
+function gcodeSheet(sh,i){const f=sheetFlat(sh),S=25.4,M=plGet(sh.gauge),PH_=M.ph||PL_PH,CH_=M.ch||PL_CH,warn=[];
+  // closed loops in mm, CCW, first point repeated
+  let loops=f.polys.map(p=>{const q=p.map(([x,y])=>[x*S,y*S]);const d=q.filter((v,k)=>!k||Math.hypot(v[0]-q[k-1][0],v[1]-q[k-1][1])>1e-6);if(Math.hypot(d[0][0]-d[d.length-1][0],d[0][1]-d[d.length-1][1])<1e-6)d.pop();d.push(d[0]);return d});
+  f.circles.forEach(([x,y,r])=>{const R=r*S,n=Math.min(360,Math.max(16,Math.ceil(Math.PI/Math.acos(Math.max(-1,1-0.02/R))))),c=[];for(let k=0;k<n;k++){const a=2*Math.PI*k/n;c.push([x*S+R*Math.cos(a),y*S+R*Math.sin(a)])}c.push(c[0]);loops.push(c)});
+  loops=loops.filter(l=>l.length>3&&Math.abs(pArea(l))>0.01).map(l=>pArea(l)>0?l:l.slice().reverse());
+  const depth=loops.map((l,k)=>loops.filter((m,j)=>j!==k&&Math.abs(pArea(m))>Math.abs(pArea(l))&&pIn(l[0],m)).length);
+  const C=[];let small=0,tooSmall=0;
+  loops.forEach((l,k)=>{const hole=depth[k]%2===1;let o=pOffset(l,hole?-KERF/2:KERF/2);if(!o){tooSmall++;return}if(hole)o=o.slice().reverse();C.push({p:o,hole,src:l})});
+  const outers=C.filter(c=>!c.hole);
+  C.forEach(c=>{if(c.hole){const own=outers.filter(o=>Math.abs(pArea(o.src))>Math.abs(pArea(c.src))&&pIn(c.src[0],o.src));c.own=own.length?own.reduce((a,b)=>Math.abs(pArea(a.src))<Math.abs(pArea(b.src))?a:b):null}});
+  C.forEach(c=>{const p=c.p,n=p.length-1;let k=0,best=-1;for(let j=0;j<n;j++){const L=Math.hypot(p[j+1][0]-p[j][0],p[j+1][1]-p[j][1]);if(L>best){best=L;k=j}}
+    const s0=p[k],e0=p[k+1],m=[(s0[0]+e0[0])/2,(s0[1]+e0[1])/2],tl=Math.hypot(e0[0]-s0[0],e0[1]-s0[1]),t=[(e0[0]-s0[0])/tl,(e0[1]-s0[1])/tl],nr=[t[1],-t[0]];let L=PL_LEAD,pc;
+    if(c.hole){const cx=p.slice(0,-1).reduce((a,q)=>a+q[0],0)/n,cy=p.slice(0,-1).reduce((a,q)=>a+q[1],0)/n,req=Math.sqrt(Math.abs(pArea(p))/Math.PI);L=Math.min(PL_LEAD*0.75,req*0.6);pc=[m[0]+nr[0]*L,m[1]+nr[1]*L];
+      if(!pIn(pc,p)||req<4)pc=pIn([cx,cy],p)?[cx,cy]:pc;if(req<2.5)small++}else pc=[m[0]+nr[0]*L,m[1]+nr[1]*L];
+    c.start=m;c.pierce=pc;c.seq=p.slice(k+1,-1).concat(p.slice(0,k+1),[m]);c.over=[m[0]+t[0],m[1]+t[1]]});
+  if(tooSmall)warn.push(`${tooSmall} hole${tooSmall>1?'s':''} too small for the kerf, left out. Drill ${tooSmall>1?'them':'it'}.`);
+  if(small)warn.push(`${small} hole${small>1?'s':''} about 1/4 in or smaller. Plasma may not cut ${small>1?'these':'this'} clean; think about drilling.`);
+  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),order=[];let pos=[0,0];const pend=outers.slice();
+  while(pend.length){let o=pend.reduce((a,b)=>dist(pos,a.pierce)<=dist(pos,b.pierce)?a:b);pend.splice(pend.indexOf(o),1);const hs=C.filter(c=>c.hole&&c.own===o);
+    while(hs.length){const h=hs.reduce((a,b)=>dist(pos,a.pierce)<=dist(pos,b.pierce)?a:b);hs.splice(hs.indexOf(h),1);order.push(h);pos=h.start}order.push(o);pos=o.start}
+  const ord=C.filter(c=>c.hole&&!c.own).concat(order);if(!ord.length)return null;
+  const ax=ord.flatMap(c=>c.p.map(q=>q[0]).concat(c.pierce[0])),ay=ord.flatMap(c=>c.p.map(q=>q[1]).concat(c.pierce[1]));
+  const ox=PL_MARGIN-Math.min(...ax),oy=PL_MARGIN-Math.min(...ay),W=Math.max(...ax)-Math.min(...ax)+PL_MARGIN,H=Math.max(...ay)-Math.min(...ay)+PL_MARGIN;
+  if(W>60*S||H>60*S)warn.push(`Layout is ${fr(W/S)} × ${fr(H/S)} in, bigger than the 60 × 60 table.`);
+  const fm=v=>Math.abs(v)<5e-4?'0':v.toFixed(3).replace(/\.?0+$/,'').replace(/^-0$/,'0'),shf=q=>[q[0]+ox,q[1]+oy],F=Math.round(M.F),nm=sheetName(sh,i).replace(/\.dxf$/,'');
+  const nH=ord.filter(c=>c.hole).length,nP=ord.length-nH;
+  const hdr=['(Made by TDS Field Prep Shop - Fusion OpenBuilds GRBL post format)','(© 2026 TDS Fabrication LLC. All rights reserved.)','(OpenBuilds CNC : GRBL/BlackBox)','(Units = mm)','(Laser UsePierce = true)','',
+    `(Program Name : ${nm.replace(/[()]/g,'')})`,`(Stock : XxYxZ : ${W.toFixed(0)}x${H.toFixed(0)} mm = ${(W/S).toFixed(2)} x ${(H/S).toFixed(2)} in)`,`(Material : ${sh.gauge})`,
+    `(Contours : ${nP} parts, ${nH} holes - holes cut first)`,`(  Tool 1: Plasma Cutter, kerf ${KERF} mm - kerf comp applied in the path)`,'','G90 G94 G17','G21','',
+    `(plasma pierce height ${PH_})`,'(plasma topHeight 0)',`(plasma cutHeight ${CH_})`,`(plasma pierceTime ${M.P})`];
+  if(!M.ok)hdr.push(`(feed ${F} mm/min is a STARTING POINT - not confirmed on this table)`);
+  hdr.push('','G54','(Plasma cutting with GRBL.)','(Using torch height probe and pierce delay.)','G53 G0 Z-10');
+  const body=[];let cut=0;
+  ord.forEach((c,k)=>{const pz=shf(c.pierce);
+    if(!k)body.push(`G0 X${fm(pz[0])} Y${fm(pz[1])} F2000`,`G0 X${fm(pz[0])} Y${fm(pz[1])} Z15`);else body.push(`G0 X${fm(pz[0])} Y${fm(pz[1])}`);
+    body.push(`G0 Z${fm(PH_)}`,'','G38.2 Z-15 F100','G10 L20 P0 Z-5',`G0 X${fm(pz[0])} Y${fm(pz[1])} Z${fm(PH_)}  ; force position after probe and move to pierceheight`,!k?'M3 S1000':'M3',`G4 P${M.P}`,`G1 Z${fm(CH_)} F${F}`);
+    let last=c.pierce;const go=q=>{cut+=dist(last,q);last=q;const r=shf(q);return `X${fm(r[0])} Y${fm(r[1])}`};
+    body.push('G1 '+go(c.start));c.seq.forEach(q=>body.push(go(q)));body.push(go(c.over));body.push('M5',k<ord.length-1?'G0 Z5':'G0 Z15')});
+  const txt=hdr.concat(body,['','M5','G53 G0 Z-10','G0 X0 Y0','M30']).join('\n')+'\n';
+  return {txt,name:nm+'.gcode',parts:nP,holes:nH,pierces:ord.length,cutIn:cut/S,min:cut/F+ord.length*(M.P+3)/60,F,ok:!!M.ok,warn,W:W/S,H:H/S,ord,ox,oy}}
+// toolpath preview: cut paths red, rapids dashed grey, pierce dots
+function gcodeSvg(G){const S=25.4,W=G.W,H=G.H,Y=y=>(H-y).toFixed(2),pt=q=>[(q[0]+G.ox)/S,(q[1]+G.oy)/S];let rap='',cut='',dots='',pos=[0,0];
+  G.ord.forEach(c=>{const pz=pt(c.pierce);rap+=`M${pos[0].toFixed(2)} ${Y(pos[1])}L${pz[0].toFixed(2)} ${Y(pz[1])}`;cut+='M'+[c.pierce,c.start,...c.seq,c.over].map(q=>{const r=pt(q);return r[0].toFixed(2)+' '+Y(r[1])}).join('L');dots+=`<circle cx="${pz[0].toFixed(2)}" cy="${Y(pz[1])}" r="${(Math.max(W,H)/150).toFixed(2)}" fill="#16a34a"/>`;pos=pt(c.over)});
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${(W+2).toFixed(2)} ${(H+2).toFixed(2)}" class="fbig"><rect x="0" y="0" width="${W.toFixed(2)}" height="${H.toFixed(2)}" fill="#fff" stroke="#9ca3af" vector-effect="non-scaling-stroke"/><path d="${rap}" fill="none" stroke="#9ca3af" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><path d="${cut}" fill="none" stroke="#b91c1c" stroke-width="1.3" vector-effect="non-scaling-stroke"/>${dots}</svg>`}
 const sheetName=(sh,i)=>`${fileBase()}_sheet${i+1}_${sh.gauge.replace(/[^A-Za-z0-9]+/g,'-')}.dxf`;
+let gcNow=null;
+function openGc(i){const sh=nestNow[i],G=gcNow=gcodeSheet(sh,i);if(!G)return;
+  $('gcT').textContent=`Sheet ${i+1} · ${sh.gauge} · plasma code`;$('gcBox').innerHTML=gcodeSvg(G);
+  $('gcInfo').innerHTML=`<b>${fr(G.W)} × ${fr(G.H)} in</b> · ${G.parts} parts, ${G.holes} holes, ${G.pierces} pierces · ${Math.round(G.cutIn)} in of cut, about ${Math.ceil(G.min)} min at F${G.F} mm/min`+(G.ok?' (feed set by you)':' <span class="a-warn">(feed is a starting point, not tested on your table)</span>')+
+    G.warn.map(w=>`<br><span class="a-warn">${esc(w)}</span>`).join('')+'<br>Holes cut before their part. Kerf 1.1 mm is built into the path. Set zero about 1/4 in inside the sheet corner, and dry run first in OpenBuilds CONTROL.';
+  $('gcMsg').textContent='';$('gcDlg').showModal()}
+function plRows(){const used=[...new Set(nestNow.map(s=>s.gauge))];$('plBox').innerHTML=used.length?'<div class="row">'+used.map(g=>`<div><label>${esc(g)}: feed mm/min</label><input data-pg="${esc(g)}" data-pk="F" inputmode="decimal" value="${plGet(g).F}"></div><div><label>pierce delay, sec</label><input data-pg="${esc(g)}" data-pk="P" inputmode="decimal" value="${plGet(g).P}"></div>`).join('')+'</div>':''}
 function renderNest(){const N=nestFlats();nestNow=N.sheets;
   $('nestBox').innerHTML=N.sheets.map((sh,i)=>`<div class="fcard"><div class="fprev">${sheetSvgN(sh)}</div><div class="fmeta"><b>Sheet ${i+1} · ${esc(sh.gauge)}</b><small>${sh.parts.length} parts · ${Math.round(sh.use*100)}% used · ${fr(prof.sW)} × ${fr(prof.sH)}</small>
-    <span class="fbtns"><button class="pri" data-sheet="${i}">Save sheet DXF</button></span></div></div>`).join('')||'<p class="hint">No sheet metal parts to nest.</p>';
+    <span class="fbtns"><button class="pri" data-gc="${i}">Plasma code</button><button data-sheet="${i}">DXF</button></span></div></div>`).join('')||'<p class="hint">No sheet metal parts to nest.</p>';
   $('nestWarn').innerHTML=N.skip.length?`<p class="warn">Too big for a ${fr(prof.sW)} × ${fr(prof.sH)} sheet, cut on their own: ${N.skip.map(f=>esc(`P${f.pi+1} ${f.part}`)).join(', ')}</p>`:'';
-  $('nestSum').textContent=N.sheets.length?`${N.sheets.length} sheet${N.sheets.length>1?'s':''}, ${Math.round(N.sheets.reduce((s,x)=>s+x.use,0)/N.sheets.length*100)}% used on average.`:''}
+  $('nestSum').textContent=N.sheets.length?`${N.sheets.length} sheet${N.sheets.length>1?'s':''}, ${Math.round(N.sheets.reduce((s,x)=>s+x.use,0)/N.sheets.length*100)}% used on average.`:'';if(!$('plBox').contains(document.activeElement))plRows()}
 // flat pattern drawing: cut lines solid, bend lines dashed blue, holes; big view adds overall dimensions
 function flatSvg(f,big){const P=f.polys.flat().concat(f.circles.flatMap(([x,y,r])=>[[x-r,y-r],[x+r,y+r]]));if(!P.length)return '';
   let x0=Math.min(...P.map(p=>p[0])),x1=Math.max(...P.map(p=>p[0])),y0=Math.min(...P.map(p=>p[1])),y1=Math.max(...P.map(p=>p[1]));
@@ -3283,9 +3360,14 @@ function initShop(){
     if(t.id&&t.id.startsWith('s_')){const v=parse(t.value);if(isFinite(v)&&v>=0)prof[t.id.slice(2)]=v}
     else if(t.dataset.g){const v=parse(t.value);if(isFinite(v)&&v>=0)prof.rate[t.dataset.g]=v}else return;
     store.prof=prof;save();renderCut()});
-  $('sReset').addEventListener('click',()=>{prof=Object.assign({},PROF_D,{rate:Object.assign({},RATE_D)});store.prof=prof;save();fillProf();renderCut()});
+  $('sReset').addEventListener('click',()=>{prof=Object.assign({},PROF_D,{rate:Object.assign({},RATE_D),pl:JSON.parse(JSON.stringify(PL_D))});store.prof=prof;save();fillProf();renderCut()});
   $('cqBtn').addEventListener('click',custQuote);
   $('nestBox').addEventListener('click',async e=>{const b=e.target.closest('[data-sheet]');if(!b)return;const i=+b.dataset.sheet,sh=nestNow[i];$('nestMsg').textContent=await saveFile(sheetName(sh,i),dxf(sheetFlat(sh),$('bendLayer').checked),'application/dxf')});
+  $('nestBox').addEventListener('click',e=>{const b=e.target.closest('[data-gc]');if(b)openGc(+b.dataset.gc)});
+  $('gcSave').addEventListener('click',async()=>{if(gcNow)$('gcMsg').textContent=await saveFile(gcNow.name,gcNow.txt,'text/plain')});
+  $('gcClose').addEventListener('click',()=>$('gcDlg').close());
+  $('gcAll').addEventListener('click',async()=>{let n=0;for(let i=0;i<nestNow.length;i++){const G=gcodeSheet(nestNow[i],i);if(!G)continue;await saveFile(G.name,G.txt,'text/plain');n++;await new Promise(r=>setTimeout(r,250))}$('nestMsg').textContent=`Saved plasma code for ${n} sheet${n===1?'':'s'}. Dry run the first one in OpenBuilds CONTROL.`});
+  $('plBox').addEventListener('input',e=>{const t=e.target,g=t.dataset.pg,k=t.dataset.pk;if(!g)return;const v=parse(t.value);if(isFinite(v)&&v>0){plGet(g)[k]=v;plGet(g).ok=1;store.prof=prof;save()}});
   $('nestAll').addEventListener('click',async()=>{let m='';for(let i=0;i<nestNow.length;i++){m=await saveFile(sheetName(nestNow[i],i),dxf(sheetFlat(nestNow[i]),$('bendLayer').checked),'application/dxf');await new Promise(r=>setTimeout(r,250))}$('nestMsg').textContent=nestNow.length?`Saved ${nestNow.length} sheet DXFs.`:m});
   $('flatClose').addEventListener('click',()=>$('flatDlg').close());
   $('flatPrev').addEventListener('click',()=>viewFlat(+$('flatDlg').dataset.i-1));$('flatNext').addEventListener('click',()=>viewFlat(+$('flatDlg').dataset.i+1));

@@ -1,5 +1,5 @@
 // © 2026 TDS Fabrication LLC. VERSION changes on every build so phones pick up the new page.
-const VERSION='field-prep-shop-1797491678';
+const VERSION='field-prep-shop-1797494716';
 const FILES=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(VERSION).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==VERSION).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});

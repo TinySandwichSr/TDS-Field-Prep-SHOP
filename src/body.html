@@ -92,7 +92,9 @@
   <div class="row3"><div><label for="s_sW">Sheet width</label><input id="s_sW" inputmode="decimal"></div><div><label for="s_sH">Sheet length</label><input id="s_sH" inputmode="decimal"></div><div><label for="s_gap">Space between parts</label><input id="s_gap" inputmode="decimal"></div></div>
   <p class="hint" id="nestSum"></p><div id="nestWarn"></div>
   <div class="btns flatbtns" id="nestBox"></div>
-  <div class="btns"><button id="nestAll" class="pri">Save all sheets</button></div>
+  <div class="btns"><button id="gcAll" class="pri">Save plasma code, all sheets</button><button id="nestAll">Save all sheet DXFs</button></div>
+  <details class="info"><summary>Plasma settings (OpenBuilds GRBL, torch height probe, 1.1 mm kerf)</summary>
+  <p class="hint">Only 16 ga at 2000 mm/min is tested on the TDS table. The rest are starting points. Change a number after a good test cut and the code stops calling it untested.</p><div id="plBox"></div></details>
   <p class="hint" id="nestMsg"></p>
   <h2>3D model</h2>
   <p class="hint">The whole assembly as one STL file (inches, Z up), for CAD, a 3D viewer or the customer.</p>
@@ -226,6 +228,9 @@
 <div id="flatBox"></div><p class="hint"><span style="color:#b91c1c;font-weight:700">Red</span> = cut line (includes seam and end allowances) · <span style="color:#2563eb;font-weight:700">Blue dashes</span> = bend</p>
 <div class="btns"><button id="flatPrev">‹ Previous</button><button id="flatNext">Next ›</button><button id="flatSave" class="pri">Save DXF</button><button id="flatClose">Close</button></div><p class="hint" id="flatMsg"></p></dialog><!--#END-->
 <dialog id="phDlg" class="phdlg"><img id="phBig" alt="Site photo"><p id="phCap" class="hint"></p><div class="btns"><button id="phDlgClose">Close</button></div></dialog>
+<!--#SHOP--><dialog id="gcDlg" class="flatdlg"><h2 style="margin-top:4px" id="gcT"></h2><div id="gcBox"></div><p class="hint" id="gcInfo"></p>
+<p class="hint"><span style="color:#b91c1c;font-weight:700">Red</span> = torch on · <span style="color:#6b7280;font-weight:700">grey dashes</span> = moves with torch off · <span style="color:#16a34a;font-weight:700">green dots</span> = pierces</p>
+<div class="btns"><button id="gcSave" class="pri">Save plasma code (.gcode)</button><button id="gcClose">Close</button></div><p class="hint" id="gcMsg"></p></dialog><!--#END-->
 <dialog id="airDlg" class="airdlg"><h2 style="margin-top:4px">Airflow</h2>
 <p class="hint">Enter what is on the unit's nameplate or spec sheet. The app sends that air down the run, splits it at every open end and tap by size, and checks each duct's speed.</p>
 <div id="airForm"></div>
