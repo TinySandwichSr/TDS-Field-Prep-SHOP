@@ -355,6 +355,13 @@ fieldset.tap button{margin-top:8px}
   <div class="btns flatbtns" id="dxfBtns"></div>
   <div class="btns"><button id="dxfAll" class="pri">Save all DXFs</button></div>
   <p class="hint" id="dxfMsg"></p>
+  <h2>Nested sheets</h2>
+  <p class="hint">Every flat part packed onto sheets by gauge, to save steel and table time. Parts may be turned 90°. One DXF per sheet.</p>
+  <div class="row3"><div><label for="s_sW">Sheet width</label><input id="s_sW" inputmode="decimal"></div><div><label for="s_sH">Sheet length</label><input id="s_sH" inputmode="decimal"></div><div><label for="s_gap">Space between parts</label><input id="s_gap" inputmode="decimal"></div></div>
+  <p class="hint" id="nestSum"></p><div id="nestWarn"></div>
+  <div class="btns flatbtns" id="nestBox"></div>
+  <div class="btns"><button id="nestAll" class="pri">Save all sheets</button></div>
+  <p class="hint" id="nestMsg"></p>
   <h2>3D model</h2>
   <p class="hint">The whole assembly as one STL file (inches, Z up), for CAD, a 3D viewer or the customer.</p>
   <div class="btns"><button id="stlBtn" class="pri">Save 3D model (STL)</button></div>
@@ -3015,8 +3022,8 @@ function stl(){if(!three)return '';const was=showAll;showAll=true;build();three.
 // ---------- flat patterns (SHOP only) ----------
 // industry-standard defaults: Pittsburgh pocket = 2 x lock + 3/16 for a 5/16 lock (24 ga and lighter), flange just under the lock width
 const PROF_D={pocket:0.8125,flange:0.25,gore:0.375,sd:0.5,tdc:1.375,crimp:0,bd:0.0625,scrap:15,labor:25,steel:1.25,
-  hr:85,mCut:3,mBend:0.5,mRoll:3,mAsm:5,mFit:15,mMem:4,markup:25,tax:0};
-const PLAIN_K=['scrap','labor','steel','hr','mCut','mBend','mRoll','mAsm','mFit','mMem','markup','tax'];
+  hr:85,mCut:3,mBend:0.5,mRoll:3,mAsm:5,mFit:15,mMem:4,markup:25,tax:0,sW:48,sH:60,gap:0.25};
+const PLAIN_K=['sW','sH','scrap','labor','steel','hr','mCut','mBend','mRoll','mAsm','mFit','mMem','markup','tax'];
 const RATE_D={'26 ga galv':1.6,'24 ga galv':1.9,'22 ga galv':2.3,'20 ga galv':2.7,'18 ga galv':3.4,'16 ga galv':4.2,'Aluminum .040':3.5,'Aluminum .063':5.2,'Stainless 22 ga':7.5,'Other (see notes)':2};
 let prof=Object.assign({},PROF_D,store.prof||{});if(store.prof&&store.prof.pocket===1)prof.pocket=PROF_D.pocket; // old placeholder
 prof.rate=Object.assign({},RATE_D,(store.prof||{}).rate||{});
@@ -3114,7 +3121,35 @@ function dxf(f,withBends){
   if(withBends)for(const [a,b] of f.bends)L.push('0','LINE','8','BEND','10',n(a[0]),'20',n(a[1]),'30','0','11',n(b[0]),'21',n(b[1]),'31','0');
   L.push('0','ENDSEC','0','EOF');return L.join('\r\n')+'\r\n';
 }
-let flatsNow=[];
+let flatsNow=[],nestNow=[];
+// nesting: pack every flat part of the same gauge onto sheets (shelf packing by bounding box, turned 90° when it fits better)
+function nestFlats(){const SW=prof.sW,SH=prof.sH,g=prof.gap,by={},skip=[];
+  flatsNow.forEach((f,fi)=>{for(let k=0;k<Math.min(f.qty,200);k++){(by[f.gauge]=by[f.gauge]||[]).push({fi,w:f.w,h:f.h})}});
+  const sheets=[];
+  Object.entries(by).forEach(([gauge,items])=>{
+    items.forEach(it=>{const fitN=it.w<=SW&&it.h<=SH,fitR=it.h<=SW&&it.w<=SH;if(!fitN&&!fitR){it.skip=1;skip.push(flatsNow[it.fi]);return}
+      it.rot=fitR&&(!fitN||it.h>it.w);if(it.rot)[it.w,it.h]=[it.h,it.w]});
+    const list=items.filter(i=>!i.skip).sort((a,b)=>b.h-a.h||b.w-a.w);let cur=null;
+    const newSheet=()=>{cur={gauge,parts:[],shelves:[]};sheets.push(cur)};
+    list.forEach(it=>{let placed=false;
+      for(const sh of sheets.filter(x=>x.gauge===gauge)){for(const r of sh.shelves){if(it.h<=r.h+1e-6&&r.x+it.w<=SW+1e-6){sh.parts.push({it,x:r.x,y:r.y});r.x+=it.w+g;placed=true;break}}
+        if(placed)break;const top=sh.shelves.reduce((m,r)=>Math.max(m,r.y+r.h+g),0);if(top+it.h<=SH+1e-6){sh.shelves.push({y:top,h:it.h,x:it.w+g});sh.parts.push({it,x:0,y:top});placed=true;break}}
+      if(!placed){newSheet();cur.shelves.push({y:0,h:it.h,x:it.w+g});cur.parts.push({it,x:0,y:0})}})});
+  sheets.forEach(sh=>{const used=sh.parts.reduce((s,p)=>s+(flatsNow[p.it.fi].area||p.it.w*p.it.h),0);sh.use=used/(SW*SH)});
+  return {sheets,skip:[...new Set(skip)]}}
+function sheetFlat(sh){const f={polys:[],circles:[],bends:[],w:prof.sW,h:prof.sH};
+  sh.parts.forEach(({it,x,y})=>{const src=flatsNow[it.fi],T2=it.rot?([a,b])=>[x+src.h-b,y+a]:([a,b])=>[x+a,y+b];
+    src.polys.forEach(pl=>f.polys.push(pl.map(T2)));src.circles.forEach(([a,b,r])=>{const q=T2([a,b]);f.circles.push([q[0],q[1],r])});src.bends.forEach(s=>f.bends.push(s.map(T2)))});return f}
+function sheetSvgN(sh){const f=sheetFlat(sh),W=prof.sW,H=prof.sH,Y=y=>(H-y).toFixed(2);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${W+2} ${H+2}" class="fsm"><rect x="0" y="0" width="${W}" height="${H}" fill="#fff" stroke="#9ca3af" stroke-width="1" vector-effect="non-scaling-stroke"/>`
+    +`<path fill-rule="evenodd" d="${f.polys.map(p=>'M'+p.map(q=>q[0].toFixed(2)+' '+Y(q[1])).join('L')+'Z').join('')}" fill="#e8edf0" stroke="#b91c1c" stroke-width="1" vector-effect="non-scaling-stroke"/>`
+    +f.circles.map(([x,y,r])=>`<circle cx="${x.toFixed(2)}" cy="${Y(y)}" r="${r.toFixed(2)}" fill="#fff" stroke="#b91c1c" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join('')+'</svg>'}
+const sheetName=(sh,i)=>`${fileBase()}_sheet${i+1}_${sh.gauge.replace(/[^A-Za-z0-9]+/g,'-')}.dxf`;
+function renderNest(){const N=nestFlats();nestNow=N.sheets;
+  $('nestBox').innerHTML=N.sheets.map((sh,i)=>`<div class="fcard"><div class="fprev">${sheetSvgN(sh)}</div><div class="fmeta"><b>Sheet ${i+1} · ${esc(sh.gauge)}</b><small>${sh.parts.length} parts · ${Math.round(sh.use*100)}% used · ${fr(prof.sW)} × ${fr(prof.sH)}</small>
+    <span class="fbtns"><button class="pri" data-sheet="${i}">Save sheet DXF</button></span></div></div>`).join('')||'<p class="hint">No sheet metal parts to nest.</p>';
+  $('nestWarn').innerHTML=N.skip.length?`<p class="warn">Too big for a ${fr(prof.sW)} × ${fr(prof.sH)} sheet, cut on their own: ${N.skip.map(f=>esc(`P${f.pi+1} ${f.part}`)).join(', ')}</p>`:'';
+  $('nestSum').textContent=N.sheets.length?`${N.sheets.length} sheet${N.sheets.length>1?'s':''}, ${Math.round(N.sheets.reduce((s,x)=>s+x.use,0)/N.sheets.length*100)}% used on average.`:''}
 // flat pattern drawing: cut lines solid, bend lines dashed blue, holes; big view adds overall dimensions
 function flatSvg(f,big){const P=f.polys.flat().concat(f.circles.flatMap(([x,y,r])=>[[x-r,y-r],[x+r,y+r]]));if(!P.length)return '';
   let x0=Math.min(...P.map(p=>p[0])),x1=Math.max(...P.map(p=>p[0])),y0=Math.min(...P.map(p=>p[1])),y1=Math.max(...P.map(p=>p[1]));
@@ -3144,6 +3179,7 @@ function renderCut(){
   $('cut').tBodies[0].innerHTML=flatsNow.map(f=>`<tr><td><b>P${f.pi+1}</b> ${esc(f.piece)}<small>${esc(f.part)}</small></td><td>${f.qty}</td><td>${esc(f.gauge)}</td><td>${fr(f.w)} × ${fr(f.h)}</td><td>${esc(f.btxt)}</td></tr>`).join('');
   $('memBox').hidden=!mem.length;
   $('mem').tBodies[0].innerHTML=mem.map(m=>`<tr><td><b>P${m.pi+1}</b> ${esc(m.piece)}<small>${esc(m.name)}</small></td><td>${esc(STOCK[m.s].n)}</td><td>${fr(m.len)}</td><td>${esc(m.cut)}</td><td>${m.n}</td></tr>`).join('');
+  renderNest();
   // quote helper: material from flat sizes and stock, labor by operation, markup and tax
   const Q=quoteCalc();quoteNow=Q;
   $('quote').tBodies[0].innerHTML=Q.gauges.map(r=>`<tr><td>${esc(r.g)}</td><td>${r.sq.toFixed(1)} sq ft</td><td>${r.lb.toFixed(0)} lb</td><td>${money(r.c)}</td></tr>`).join('')
@@ -3193,6 +3229,8 @@ function initShop(){
     store.prof=prof;save();renderCut()});
   $('sReset').addEventListener('click',()=>{prof=Object.assign({},PROF_D,{rate:Object.assign({},RATE_D)});store.prof=prof;save();fillProf();renderCut()});
   $('cqBtn').addEventListener('click',custQuote);
+  $('nestBox').addEventListener('click',async e=>{const b=e.target.closest('[data-sheet]');if(!b)return;const i=+b.dataset.sheet,sh=nestNow[i];$('nestMsg').textContent=await saveFile(sheetName(sh,i),dxf(sheetFlat(sh),$('bendLayer').checked),'application/dxf')});
+  $('nestAll').addEventListener('click',async()=>{let m='';for(let i=0;i<nestNow.length;i++){m=await saveFile(sheetName(nestNow[i],i),dxf(sheetFlat(nestNow[i]),$('bendLayer').checked),'application/dxf');await new Promise(r=>setTimeout(r,250))}$('nestMsg').textContent=nestNow.length?`Saved ${nestNow.length} sheet DXFs.`:m});
   $('flatClose').addEventListener('click',()=>$('flatDlg').close());
   $('flatPrev').addEventListener('click',()=>viewFlat(+$('flatDlg').dataset.i-1));$('flatNext').addEventListener('click',()=>viewFlat(+$('flatDlg').dataset.i+1));
   $('flatSave').addEventListener('click',async()=>{const f=flatsNow[+$('flatDlg').dataset.i];if(f)$('flatMsg').textContent=await saveFile(flatName(f),dxf(f,$('bendLayer').checked),'application/dxf')});

@@ -83,6 +83,13 @@
   <div class="btns flatbtns" id="dxfBtns"></div>
   <div class="btns"><button id="dxfAll" class="pri">Save all DXFs</button></div>
   <p class="hint" id="dxfMsg"></p>
+  <h2>Nested sheets</h2>
+  <p class="hint">Every flat part packed onto sheets by gauge, to save steel and table time. Parts may be turned 90°. One DXF per sheet.</p>
+  <div class="row3"><div><label for="s_sW">Sheet width</label><input id="s_sW" inputmode="decimal"></div><div><label for="s_sH">Sheet length</label><input id="s_sH" inputmode="decimal"></div><div><label for="s_gap">Space between parts</label><input id="s_gap" inputmode="decimal"></div></div>
+  <p class="hint" id="nestSum"></p><div id="nestWarn"></div>
+  <div class="btns flatbtns" id="nestBox"></div>
+  <div class="btns"><button id="nestAll" class="pri">Save all sheets</button></div>
+  <p class="hint" id="nestMsg"></p>
   <h2>3D model</h2>
   <p class="hint">The whole assembly as one STL file (inches, Z up), for CAD, a 3D viewer or the customer.</p>
   <div class="btns"><button id="stlBtn" class="pri">Save 3D model (STL)</button></div>
